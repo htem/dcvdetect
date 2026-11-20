@@ -49,6 +49,10 @@ Extras: `cloud` (CloudVolume: precomputed volumes such as BossDB), `tiff` (TIFF 
 `all`. `pip install` works the same way. For development: `uv sync --all-extras`
 and `uv run pytest` (see CONTRIBUTING.md).
 
+On a GPU machine, an editable install from a clone needs `--no-sources`, because the repository's
+`tool.uv.sources` pins torch to the CPU index for CI: `uv pip install --no-sources -e ".[all]"`
+after installing the CUDA build of torch you want (as in the Hydra example, run on O2).
+
 The model weights (8 MB each) download on first use from this repository's GitHub release, into
 `~/.cache/dcvdetect` (`$DCVDETECT_CACHE`), and are checked by sha256. While the repository is
 private the download uses `$GITHUB_TOKEN`, `$GH_TOKEN` or `gh auth token`. Offline: put the files
