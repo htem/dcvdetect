@@ -80,6 +80,7 @@ def cmd_run(args):
         early_stopping=args.early_stopping,
         seed=args.seed,
         batch_size=args.batch_size,
+        lr=args.lr,
     )
     entry = json.loads((run_dir / "dcvdetect_model.json").read_text())
     summary = dict(
@@ -309,6 +310,7 @@ def main(argv=None):
     p.add_argument("--val-every", type=int, default=100)
     p.add_argument("--batch-size", type=int, default=None)
     p.add_argument("--early-stopping", type=int, default=None, help="patience (default: never stop)")
+    p.add_argument("--lr", type=float, default=None, help="learning rate (default: finetune's)")
     p = sub.add_parser("summarise", help="tables and figure from finished runs")
     p.add_argument("--out", required=True)
     p.add_argument("--docs", default="docs/benchmarks")
