@@ -678,13 +678,36 @@ voxel (0, 0, 0).
    included**, so a fine-tune cannot end worse on validation than it started (it warns when
    nothing beat the start). Early stopping ends the run after `early_stopping` validations without
    a better score.
-5. The threshold is re-tuned on the validation volumes with `suggest_threshold` (best object F1
-   over 0.10-0.95, keeping the start model's 0.8 unless another is better by 0.02 F1). The
-   released 0.8 was chosen on size fidelity instead (the median predicted DCV diameter equals the
-   painted one), and a lower threshold makes DCVs larger: if you use DCV sizes, compare them with
-   painted DCVs, and pass `threshold=` to `detect` to override. The report also gives the
-   fine-tuned model's scores at the start model's threshold.
+5. The threshold, by `threshold=` (`--threshold`):
+   - `"retune"` (default): re-tuned on the validation volumes with `suggest_threshold` (best
+     object F1 over 0.10-0.95, keeping the start model's 0.8 unless another is better by 0.02
+     F1). It may fall well below 0.8, and a lower threshold makes DCVs larger;
+   - `"keep"`: the start model's threshold;
+   - `"size"`: the threshold at which the median predicted DCV diameter (largest section,
+     2 sqrt(area / pi)) is closest to the median painted one, ties within 0.01 going to the best
+     object F1. This is how KMD chose the released 0.8 (dcv-segmentation
+     `eval/scripts/evaluate_model.py:811-818`, `eval/README.md:35-36`,
+     `eval/scripts/plot_banc_threshold_compare.py:7-10`). It needs painted validation volumes
+     (clicks carry no size) and stops with an error before training otherwise;
+   - a number between 0 and 1 sets it.
+
+   Use `"size"` or `"keep"` if you measure DCV sizes, `"retune"` if you count DCVs. The report
+   gives the size ratio (median predicted / painted diameter) at every threshold, and the
+   fine-tuned model's scores at the start model's threshold; `threshold=` on `detect` still
+   overrides the saved value.
 6. The model folder is written, and the before / after report printed.
+
+**Replaying our ground truth** (`replay=`, `--replay`; default off). To keep a fine-tuned model
+working on our data as well as yours, or to steady a fine-tune on very little annotation,
+`replay="banc"` or `"fafb"` mixes 8 of our painted soma cutouts of that dataset (drawn with the
+seed from those not held out from the released models) into training, and a list of cutout names
+(`replay=["bancdcvsoma012", "dcvsoma26"]`, or `--replay bancdcvsoma012,dcvsoma26`) chooses them.
+Each training crop comes from a replayed cutout with probability `replay_fraction` (0.25). Our
+cutouts are fetched with `dcvdetect.fetch_cutout` from GCS, which needs `dcvdetect[gcs]` and Google
+credentials with access (see `dcvdetect.groundtruth`); without them a warning says replay is off
+and training goes on without it. Replayed cutouts are never validated on, and a cutout with the
+name of one of your volumes is not replayed. The cutouts used, the fraction and whether replay ran
+are recorded in `dcvdetect_model.json` and `report.json`.
 
 | setting | value | from KMD's code (htem/dcv-segmentation, commit in `_upstream/manifest.json`) |
 |---|---|---|
@@ -705,6 +728,9 @@ Fine-tuning options (generated from `dcvdetect.parameters.FINETUNE_PARAMETERS`):
 | `iterations` / `--iterations` | 2000 (fine-tune); 24000 (from scratch) | gradient steps | Training length; early stopping usually ends a fine-tune sooner. | More for large or very different data. | from scratch: dcv-segmentation train/train_v2.py:161 MAX_STEPS; fine-tune: dcvdetect |
 | `val_every` / `--val-every` | 200 (fine-tune); 1200 (from scratch) | steps | Steps between validations (checkpoint choice, early stopping). | Validation is slow on CPU (raise it) or the run is short (lower it). | from scratch: dcv-segmentation train/train_v2.py:179 VAL_EVERY_STEPS; fine-tune: dcvdetect |
 | `early_stopping` / `--early-stopping` | 5 | validations | Stop after this many validations without a better score; 0 never stops early. | Noisy validation (raise it). | dcvdetect (KMD trains a fixed length and keeps the best checkpoint) |
+| `threshold` / `--threshold` | retune | retune / keep / size / 0-1 | The new model's threshold. retune: best object F1 on the validation volumes (may fall well below 0.8, which makes DCVs larger); keep: the start model's; size: median predicted DCV diameter closest to the painted one (needs painted validation); a number sets it. | You measure DCV sizes (size or keep), or you count DCVs (retune). | retune: dcvdetect (suggest_threshold); size: KMD's rule for the released 0.8, dcv-segmentation eval/scripts/evaluate_model.py:811-818, eval/README.md:35-36 |
+| `replay` / `--replay` | off | fafb / banc / cutout names | Mix our painted soma cutouts into training (fafb / banc: 8 cutouts of that dataset; or comma-separated names). From GCS (dcvdetect[gcs] and credentials); never validated on. | The fine-tuned model must keep working on our data too, or your annotation is very small. | dcvdetect |
+| `replay_fraction` / `--replay-fraction` | 0.25 | share of each batch | With replay: the share of training crops drawn from our cutouts. | Your data drifts too far from ours (raise) or barely improves (lower). | dcvdetect |
 | `lr` / `--lr` | 1e-3 | learning rate | AdamW learning rate at the start of the cosine schedule (down to 1e-5). | The validation score falls from step 0 (lower it) or barely moves (raise it). | dcv-segmentation train/train_v2.py:151 LR (for fine-tuning: README worked example, 1e-3 beat 1e-4) |
 | `batch_size` / `--batch-size` | 16 (GPU); 4 (CPU) | crops per step | Crops per gradient step. Memory and speed; small batches are noisier. | Out of GPU memory (lower). | GPU: dcv-segmentation train/train_v2.py:148 BATCH_SIZE; CPU: dcvdetect |
 | `seed` / `--seed` | 42 |  | Random seed for the split, crops and augmentation. | To check a result is not luck (try several). | dcv-segmentation train/train_v2.py:204 SEED |
@@ -729,14 +755,15 @@ points, not measured optima.
 ### What you get
 
 `out_dir/` holds `model.pt` (weights, plus the model description, loadable with
-`torch.load(weights_only=True)`), `dcvdetect_model.json` (architecture, grid, threshold and how it
-was chosen, instancing defaults, the parent model's name, version and weights sha256, every
-training volume and how its targets were made, the recipe with its sources, steps run, the
-checkpoint chosen, time, device, torch and dcvdetect versions), `report.json` (start model against
-fine-tuned model on the validation volumes, with the full threshold sweep) and `training_log.csv`
-(loss, learning rate and validation score per logged step). `dcvdetect.load_model("out_dir")` and
-`--model-path out_dir` on `check`, `preview` and `detect` use it; `dcvdetect.json` of a detection
-run names it and its sha256.
+`torch.load(weights_only=True)`), `dcvdetect_model.json` (architecture, grid, threshold with its
+rule (`threshold_rule`) and how it was chosen, replayed cutouts if any, instancing defaults, the
+parent model's name, version and weights sha256, every training volume and how its targets were
+made, the recipe with its sources, steps run, the checkpoint chosen, time, device, torch and
+dcvdetect versions), `report.json` (start model against fine-tuned model on the validation volumes,
+with the full threshold sweep and size ratios) and `training_log.csv` (loss, learning rate, training
+seconds and validation score per logged step). `dcvdetect.load_model("out_dir")` and `--model-path
+out_dir` on `check`, `preview` and `detect` use it; `dcvdetect.json` of a detection run names it and
+its sha256.
 
 ### Compared with retraining VesiclePy
 

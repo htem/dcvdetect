@@ -18,6 +18,17 @@ a new model is a minor version of the package.
   `dcvdetect.annotated_volume`, `read_points` (CSV, JSON, WebKnossos `.nml` with bounding boxes as
   crops), pseudo-labels from the start model (`dcvdetect.pointlabels`), and object scoring by point
   matching (`dcvdetect.evaluate_points`).
+- Fine-tuning threshold rule `threshold=` / `--threshold`: `"retune"` (default, best object F1 on
+  validation), `"keep"` (the start model's), `"size"` (median predicted DCV diameter closest to the
+  painted one, KMD's rule for the released 0.8; needs painted validation) or a number. The rule
+  and value are recorded in `dcvdetect_model.json` and the report, with the size ratio at every
+  threshold (`dcvdetect.scoring.size_fidelity`, `suggest_threshold_by_size`;
+  `evaluate(..., return_diameters=True)`).
+- Optional replay of our painted soma cutouts during fine-tuning, default off: `replay="fafb"` /
+  `"banc"` / a list of cutouts, `replay_fraction=0.25`; fetched from GCS, never validated on, and
+  recorded in the model JSON; a loud warning and no replay when GCS is unavailable.
+- `training_log.csv` records training seconds; the model JSON records the GPU and its peak memory.
+- `tools/finetune_sweep.py`: the learning-curve sweep that sets the fine-tuning defaults.
 - HDF5 input (`file.h5/dataset`, extra `hdf5`).
 - MIT licence.
 

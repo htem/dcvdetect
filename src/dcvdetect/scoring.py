@@ -40,7 +40,9 @@ def _ratio(a, b):
     return a / b if b else float("nan")
 
 
-def evaluate(prob, labels, mask=None, thresholds=DEFAULT_THRESHOLDS, score_margin_px=64):
+def evaluate(
+    prob, labels, mask=None, thresholds=DEFAULT_THRESHOLDS, score_margin_px=64, return_diameters=False
+):
     """Voxel and object precision / recall of a probability map against painted labels.
 
     Parameters
@@ -50,12 +52,15 @@ def evaluate(prob, labels, mask=None, thresholds=DEFAULT_THRESHOLDS, score_margi
     mask : optional boolean array, same shape: score only inside (e.g. the cell)
     thresholds : probability thresholds (0-1) to score at
     score_margin_px : xy border excluded from scoring, model px (64 = KMD's setting)
+    return_diameters : also return the apparent diameters (px, largest section) of the
+        painted and predicted DCVs at each threshold, for size_fidelity()
 
     Returns
     -------
     Table, one row per threshold: voxel_/object_ precision, recall, f1, and the counts
     (vox_tp, vox_fp, vox_fn, obj_tp, obj_fp, obj_fn, n_gt, n_pred). Sum the counts over
-    cutouts to pool (see pool_scores()).
+    cutouts to pool (see pool_scores()). With return_diameters, (Table, list with one
+    (painted diameters, predicted diameters) pair per threshold).
 
     Example
     -------
@@ -77,7 +82,7 @@ def evaluate(prob, labels, mask=None, thresholds=DEFAULT_THRESHOLDS, score_margi
         border[:, m:-m, m:-m] = True
         roi = roi & border
     gt_lab = kmd_eval.gt_instance_labels(gt, "pipeline")
-    rows = []
+    rows, diameters = [], []
     for threshold in thresholds:
         pred = prob_f >= threshold
         tp, fp, fn = (
@@ -102,7 +107,9 @@ def evaluate(prob, labels, mask=None, thresholds=DEFAULT_THRESHOLDS, score_margi
                 n_pred=objects["n_pred"],
             )
         )
-    return _add_rates(Table.from_rows(rows))
+        diameters.append((objects["gt_diams"], objects["pred_diams"]))
+    table = _add_rates(Table.from_rows(rows))
+    return (table, diameters) if return_diameters else table
 
 
 def _add_rates(table):
@@ -183,6 +190,87 @@ def suggest_threshold(table, model_threshold=0.8):
         if f1[best] - f1[at_model[0]] < 0.02:
             text += "; the difference is small, so keep the released threshold"
             threshold = model_threshold
+    return threshold, text
+
+
+SIZE_TIE = 0.01  # size ratios within this of the best count as equally faithful
+
+
+def size_fidelity(table, diameters):
+    """Add size-fidelity columns to a pooled score table, as KMD measured it.
+
+    KMD chose the released threshold (0.8) on size fidelity: at 0.8 the median apparent
+    diameter of the predicted DCVs equals that of the painted ones (htem/dcv-segmentation
+    eval/scripts/evaluate_model.py:811-818, which prints and records `diam_ratio`;
+    eval/README.md:35-36; the sweep it rests on, eval/scripts/plot_banc_threshold_compare.py:7-10).
+    The diameter is 2 sqrt(area / pi) of each object's largest section, for painted and
+    predicted objects alike (evaluate_model.py:425-433), pooled over cutouts.
+
+    Parameters
+    ----------
+    table : Table from evaluate() or pool_scores(), one row per threshold
+    diameters : per cutout, the list evaluate(..., return_diameters=True) returned
+
+    Returns
+    -------
+    the table, with median_gt_diameter_px, median_pred_diameter_px and size_ratio
+    (predicted / painted; 1 = the right size) per threshold.
+
+    Example
+    -------
+    >>> rows = [dcvdetect.evaluate(p, g, mask=m, return_diameters=True) for p, g, m in cutouts]
+    >>> table = size_fidelity(pool_scores([t for t, _ in rows]), [d for _, d in rows])
+    """
+    gt_median, pred_median = [], []
+    for i in range(len(table)):
+        gt = np.concatenate([np.asarray(per[i][0], dtype=float) for per in diameters] or [np.array([])])
+        pred = np.concatenate([np.asarray(per[i][1], dtype=float) for per in diameters] or [np.array([])])
+        gt_median.append(float(np.median(gt)) if gt.size else float("nan"))
+        pred_median.append(float(np.median(pred)) if pred.size else float("nan"))
+    table["median_gt_diameter_px"] = np.array(gt_median)
+    table["median_pred_diameter_px"] = np.array(pred_median)
+    table["size_ratio"] = np.array([_ratio(p, g) for p, g in zip(pred_median, gt_median)])
+    return table
+
+
+def suggest_threshold_by_size(table):
+    """The threshold whose predicted DCVs are the painted size, and a sentence saying why.
+
+    KMD's rule for the released 0.8: the median predicted diameter should equal the median
+    painted diameter (size_fidelity()). Ratios within 0.01 of the best count as tied, and
+    among tied thresholds the best object F1 wins, as KMD also took the F1 peak among the
+    thresholds with exact size (dcv-segmentation eval/scripts/plot_banc_threshold_compare.py:7-10).
+
+    Parameters
+    ----------
+    table : Table with size_ratio (size_fidelity()) and object_f1
+
+    Returns
+    -------
+    (threshold, explanation)
+
+    Example
+    -------
+    >>> threshold, why = suggest_threshold_by_size(table)
+    """
+    ratio = np.asarray(table["size_ratio"], dtype=float)
+    if not np.isfinite(ratio).any():
+        raise ValueError("no threshold has both painted and predicted DCVs, so size fidelity is undefined")
+    error = np.where(np.isfinite(ratio), np.abs(ratio - 1.0), np.inf)
+    tied = np.flatnonzero(error <= error.min() + SIZE_TIE)
+    f1 = np.nan_to_num(np.asarray(table["object_f1"], dtype=float)[tied], nan=-1)
+    best = int(tied[int(np.argmax(f1))])
+    threshold = float(table["threshold"][best])
+    text = (
+        f"size fidelity: median predicted / painted DCV diameter {ratio[best]:.3f} at threshold "
+        f"{threshold:g} (closest to 1"
+        + (
+            f"; {len(tied)} thresholds within {SIZE_TIE:g} of it, the best object F1 taken"
+            if len(tied) > 1
+            else ""
+        )
+        + f"; object F1 {f1.max():.3f})"
+    )
     return threshold, text
 
 

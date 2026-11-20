@@ -26,7 +26,9 @@ What happens, in order (README "Fine-tuning on your own data" has the reasons):
      selects; clicks: object F1), the start model itself included, so a fine-tune can never
      end worse on validation than where it started; training stops early when the score
      stops improving;
-  5. the threshold is re-tuned on the validation volumes (dcvdetect.suggest_threshold);
+  5. the threshold: by default re-tuned on the validation volumes (dcvdetect.suggest_threshold);
+     threshold="keep" keeps the start model's, "size" picks the one whose DCVs are the painted
+     size (KMD's rule for the released 0.8), a number sets it;
   6. the model is written as a folder: model.pt (weights), dcvdetect_model.json (everything
      load_model needs: architecture, grid, threshold, parent model and its sha256, the data,
      the recipe, the dcvdetect version), report.json (start model against fine-tuned model
@@ -56,7 +58,14 @@ from .annotations import as_annotated_volume, split_volumes
 from .inference import predict_volume
 from .pointlabels import DISK_DIAMETER_NM, pseudo_label
 from .registry import list_models, select_model, sha256_file
-from .scoring import evaluate, evaluate_points, pool_scores, suggest_threshold
+from .scoring import (
+    evaluate,
+    evaluate_points,
+    pool_scores,
+    size_fidelity,
+    suggest_threshold,
+    suggest_threshold_by_size,
+)
 from .volume import Volume
 
 MODEL_JSON = "dcvdetect_model.json"
@@ -71,6 +80,9 @@ FINETUNE_ITERATIONS = 2000
 FINETUNE_VAL_EVERY = 200
 EARLY_STOPPING = 5  # validations without improvement
 CPU_BATCH_SIZE = 4
+THRESHOLD_RULES = ("retune", "keep", "size")
+REPLAY_FRACTION = 0.25  # share of each batch drawn from our cutouts when replay is on
+REPLAY_DEFAULT_N = 8  # cutouts replayed when replay names a dataset ("fafb" / "banc")
 
 # Where each setting comes from (htem/dcv-segmentation at the commit in _upstream/manifest.json).
 RECIPE_SOURCES = {
@@ -94,7 +106,9 @@ RECIPE_SOURCES = {
     "positive crops": "off (train_v2.py:129 POSITIVE_CROP_DATASETS = set())",
     "GT floor": "50 nm (train_v2.py:95-108; groundtruth/filter_gt_by_diameter.py; utils_v2.py:338-391)",
     "seed": "train_v2.py:204 SEED = 42",
-    "fine-tune iterations / early stopping / threshold re-tuning / point labels": "dcvdetect "
+    "threshold='size'": "dcv-segmentation eval/scripts/evaluate_model.py:811-818 (diam_ratio), "
+    "eval/README.md:35-36, eval/scripts/plot_banc_threshold_compare.py:7-10",
+    "fine-tune iterations / early stopping / threshold re-tuning / replay / point labels": "dcvdetect "
     "choices, not KMD's (README 'Fine-tuning on your own data')",
 }
 
@@ -353,6 +367,152 @@ class _TrainingSet:
         return images, targets, weights
 
 
+class _MixedSet:
+    """Training crops from your volumes, with a share replayed from our ground truth: each
+    crop of a batch comes from the replay set with probability `fraction`."""
+
+    def __init__(self, own, replay, fraction):
+        self.own, self.replay, self.fraction = own, replay, float(fraction)
+
+    def sample(self, rng, batch_size, crop_px):
+        n_replay = int(rng.binomial(batch_size, self.fraction))
+        mine = self.own.sample(rng, batch_size - n_replay, crop_px)
+        ours = self.replay.sample(rng, n_replay, crop_px)
+        return tuple(np.concatenate([a, b]) for a, b in zip(mine, ours))
+
+
+def _base_name(name):
+    name = str(name).split("#")[0]
+    return name[: -len(".zarr")] if name.endswith(".zarr") else name
+
+
+def _replay_dataset(name):
+    if name.startswith("bancdcvsoma"):
+        return "banc"
+    if name.startswith("dcvsoma"):
+        return "fafb"
+    raise ValueError(f"replay: cannot tell the dataset of cutout {name!r} (bancdcvsomaNNN or dcvsomaN)")
+
+
+def resolve_replay(replay, seed=kmd_train.SEED, exclude=()):
+    """Which of our cutouts replay= names (no download).
+
+    Parameters
+    ----------
+    replay : None, 'fafb' or 'banc' (REPLAY_DEFAULT_N cutouts of that dataset, drawn with the
+        seed from those not held out from the released models), or a list of cutout names
+        ('bancdcvsoma012', 'dcvsoma26'), zarr paths in our layout, dicts or AnnotatedVolumes
+    seed : random seed for the draw
+    exclude : names of your training and validation volumes: a cutout of the same name is
+        never replayed (so our cutouts never enter validation through replay)
+
+    Returns
+    -------
+    list of (item, dataset or None): a cutout name with its dataset, or an item as given
+
+    Example
+    -------
+    >>> resolve_replay("banc")[:2]
+    [('bancdcvsoma007', 'banc'), ('bancdcvsoma031', 'banc')]
+    """
+    from . import groundtruth
+
+    if replay is None or replay is False or (isinstance(replay, str) and replay.lower() in ("", "none")):
+        return []
+    if isinstance(replay, str) and "," in replay:
+        replay = [part.strip() for part in replay.split(",") if part.strip()]
+    if isinstance(replay, str) and replay.lower() in ("fafb", "banc"):
+        dataset = replay.lower()
+        names = [
+            n for n in groundtruth.list_cutouts(dataset) if n not in groundtruth.HELD_OUT.get(dataset, [])
+        ]
+        names = [n for n in names if n not in set(map(_base_name, exclude))]
+        chosen = np.random.default_rng(seed).permutation(names)[:REPLAY_DEFAULT_N]
+        return [(str(n), dataset) for n in sorted(chosen.tolist())]
+    items = [replay] if isinstance(replay, str) else list(replay)
+    out = []
+    excluded = set(map(_base_name, exclude))
+    for item in items:
+        if isinstance(item, str) and not Path(item).exists() and "/" not in item:
+            name = _base_name(item)
+            if name in excluded:
+                warn(f"replay: {name} is one of your training or validation volumes; it is not replayed")
+                continue
+            out.append((name, _replay_dataset(name)))
+        else:
+            out.append((item, None))
+    return out
+
+
+def _load_replay(resolved, voxel_size_nm, entry, exclude, verbose):
+    """AnnotatedVolumes of the resolved replay cutouts. GCS failures warn and return []."""
+    from . import groundtruth
+
+    volumes = []
+    excluded = set(map(_base_name, exclude))
+    try:
+        for item, dataset in resolved:
+            if dataset is not None:
+                path = groundtruth.fetch_cutout(item, dataset)
+                volume = as_annotated_volume(str(path), (groundtruth.SECTION_NM[dataset], 8.0, 8.0), entry)
+            else:
+                volume = as_annotated_volume(item, voxel_size_nm, entry)
+            if _base_name(volume.name) in excluded:
+                warn(
+                    f"replay: {volume.name} is one of your training or validation volumes; it is not replayed"
+                )
+                continue
+            if volume.kind != "mask":
+                raise ValueError(
+                    f"replay: {volume.name} has points, not painted DCVs; replay needs painted ones"
+                )
+            volume.name = f"replay:{volume.name}"
+            volumes.append(volume)
+            _say(verbose, f"  replay   {volume!r}")
+    except Exception as error:  # noqa: BLE001 -- gcsfs / google-auth raise their own types
+        if not _is_gcs_error(error):
+            raise
+        _replay_off(error)
+        return [], f"unavailable: {type(error).__name__}: {error}"
+    return volumes, "used" if volumes else "empty"
+
+
+def _is_gcs_error(error):
+    """True for the errors of a missing gcsfs, missing credentials or an unreachable bucket."""
+    module = type(error).__module__.split(".")[0]
+    return isinstance(error, (ImportError, OSError)) or module in ("google", "gcsfs", "aiohttp")
+
+
+def _replay_off(error):
+    warn(
+        f"REPLAY IS OFF: replay was requested but our ground truth could not be read "
+        f"({type(error).__name__}: {error}). It comes from GCS and needs "
+        'pip install "dcvdetect[gcs]" and Google credentials with access '
+        "(gcloud auth application-default login). Training continues WITHOUT replay"
+    )
+
+
+def _threshold_rule(threshold):
+    """threshold= -> (rule, value): 'retune' / 'keep' / 'size' with None, or 'fixed' with a float."""
+    if threshold is None:
+        return "retune", None
+    if isinstance(threshold, str):
+        text = threshold.strip().lower()
+        if text in THRESHOLD_RULES:
+            return text, None
+        try:
+            value = float(text)
+        except ValueError:
+            raise ValueError(
+                f"threshold must be 'retune', 'keep', 'size' or a number between 0 and 1, not {threshold!r}"
+            ) from None
+    else:
+        value = float(threshold)
+    if not 0.0 < value < 1.0:
+        raise ValueError(f"a fixed threshold must lie between 0 and 1, not {value}")
+    return "fixed", value
+
+
 def _augment(images, targets, weights, generator):
     """KMD's get_transforms (train_v2.py:275-288) after the crop, as tensors on the device:
     horizontal and vertical flips (p 0.5 each), gamma 0.8-1.2 (p 0.5), rotation by up to
@@ -545,11 +705,15 @@ def _evaluate_on(network, volumes, device, batch_size, threshold, probs=None):
     painted = [(v, p) for v, p in zip(volumes, probs) if v.kind == "mask"]
     clicked = [(v, p) for v, p in zip(volumes, probs) if v.kind == "points"]
     if painted:
-        tables = []
+        tables, diameters = [], []
         for v, p in painted:
             margin = 64 if min(v.em.shape[1:]) > 2 * 64 + 16 else 0
-            tables.append(evaluate(p, v.labels, mask=v.region, thresholds=SWEEP, score_margin_px=margin))
-        out["painted"] = pool_scores(tables)
+            table, sizes = evaluate(
+                p, v.labels, mask=v.region, thresholds=SWEEP, score_margin_px=margin, return_diameters=True
+            )
+            tables.append(table)
+            diameters.append(sizes)
+        out["painted"] = size_fidelity(pool_scores(tables), diameters)
         out["voxel_ap"] = _score(
             None, [v for v, _ in painted], device, batch_size, probs=[p for _, p in painted]
         )[0]
@@ -564,7 +728,15 @@ def _row_at(table, threshold, keys):
     return {k: (float(table[k][index]) if k in table else None) for k in keys}
 
 
-ROW_KEYS = ("threshold", "voxel_precision", "voxel_recall", "object_precision", "object_recall", "object_f1")
+ROW_KEYS = (
+    "threshold",
+    "voxel_precision",
+    "voxel_recall",
+    "object_precision",
+    "object_recall",
+    "object_f1",
+    "size_ratio",
+)
 
 
 def _summarise(scores, threshold):
@@ -593,7 +765,7 @@ def format_report(report):
     lines.append(f"before / after on {held}: {', '.join(report['volumes'])}")
     header = (
         f"{'':28s} {'threshold':>9s} {'voxel AP':>8s} {'voxel P':>8s} {'voxel R':>8s} "
-        f"{'object P':>8s} {'object R':>8s} {'object F1':>9s}"
+        f"{'object P':>8s} {'object R':>8s} {'object F1':>9s} {'size':>6s}"
     )
     rows = []
     if report.get("start"):
@@ -620,7 +792,7 @@ def format_report(report):
             lines.append(
                 f"{label:28s} {v['threshold']:9.2f} {f(v.get('voxel_ap')):>8s} {f(v['voxel_precision']):>8s} "
                 f"{f(v['voxel_recall']):>8s} {f(v['object_precision']):>8s} {f(v['object_recall']):>8s} "
-                f"{f(v['object_f1']):>9s}"
+                f"{f(v['object_f1']):>9s} {f(v.get('size_ratio')):>6s}"
             )
     sel = report["selection"]
     if sel.get("metric"):
@@ -630,6 +802,14 @@ def format_report(report):
             + (f" (start model {sel['start_score']:.4f})" if sel.get("start_score") is not None else "")
         )
     lines.append(f"threshold {report['finetuned']['threshold']:g}: {report['finetuned']['threshold_reason']}")
+    if any("painted" in r for _, r in rows):
+        lines.append("size: median predicted / painted DCV diameter (1 = the right size)")
+    replay = report.get("replay")
+    if replay and replay.get("cutouts"):
+        lines.append(
+            f"replay: {len(replay['cutouts'])} of our cutouts at {replay['fraction']:g} of each batch "
+            "(never validated on)"
+        )
     return "\n".join(lines)
 
 
@@ -704,6 +884,9 @@ def finetune(
     iterations=None,
     val_every=None,
     early_stopping=EARLY_STOPPING,
+    threshold="retune",
+    replay=None,
+    replay_fraction=REPLAY_FRACTION,
     lr=None,
     batch_size=None,
     device=None,
@@ -737,6 +920,16 @@ def finetune(
     iterations : gradient steps (default 2000 when fine-tuning, KMD's 24,000 from scratch)
     val_every : steps between validations (default 200; 1,200 from scratch)
     early_stopping : stop after this many validations without improvement (None: never)
+    threshold : the new model's threshold. 'retune' (default): the best object F1 on the
+        validation volumes (dcvdetect.suggest_threshold; it may fall well below the start
+        model's 0.8, which makes DCVs larger); 'keep': the start model's; 'size': the one
+        whose median predicted DCV diameter is closest to the painted one, KMD's rule for the
+        released 0.8 (needs painted validation volumes); or a number (0-1)
+    replay : mix our painted soma cutouts into training: None (default, off), 'fafb' or
+        'banc' (REPLAY_DEFAULT_N cutouts of that dataset), or a list of cutout names or
+        volumes. They are fetched from GCS (dcvdetect[gcs] and Google credentials; without
+        them a warning says replay is off) and never used for validation
+    replay_fraction : share of each batch drawn from the replayed cutouts (default 0.25)
     lr : learning rate (default KMD's 1e-3, fine-tuning or from scratch)
     batch_size : crops per step (default 16 on a GPU, KMD's; 4 on CPU)
     device : 'cuda', 'cpu', 'mps' (default CUDA when present)
@@ -817,6 +1010,32 @@ def finetune(
             v.name = f"{v.name}#{i}"
     if start_model is None and not (isinstance(start, str) and start == "auto"):
         warn("training from scratch (start=None): this needs far more annotation than fine-tuning")
+    threshold_rule, threshold_value = _threshold_rule(threshold)
+    if threshold_rule == "size" and not any(v.kind == "mask" for v in val_volumes):
+        raise ValueError(
+            "threshold='size' compares predicted DCV sizes with painted ones on the validation volumes, and "
+            + (
+                "there are no validation volumes"
+                if not val_volumes
+                else "the validation volumes have only points (clicks carry no size)"
+            )
+            + ". Give painted validation volumes (val=...), or use threshold='retune', 'keep' or a number"
+        )
+    if not 0.0 <= float(replay_fraction) < 1.0:
+        raise ValueError(f"replay_fraction must be in [0, 1), not {replay_fraction}")
+    replay_resolved = []
+    if replay is not None:
+        try:
+            replay_resolved = resolve_replay(
+                replay, seed, exclude=[v.name for v in train_volumes + val_volumes]
+            )
+        except Exception as error:  # noqa: BLE001 -- gcsfs / google-auth raise their own types
+            if not _is_gcs_error(error):
+                raise
+            _replay_off(error)
+    replay_names = [
+        str(item) if dataset else getattr(item, "name", str(item)) for item, dataset in replay_resolved
+    ]
 
     from_scratch = start_model is None and not (isinstance(start, str) and start == "auto" and dry_run)
     settings = dict(
@@ -832,6 +1051,9 @@ def finetune(
         disk_diameter_nm=float(disk_diameter_nm),
         gt_min_diameter_nm=gt_min_diameter_nm,
         relabel=bool(relabel),
+        threshold=threshold_rule if threshold_value is None else threshold_value,
+        replay=None if replay is None else (replay if isinstance(replay, str) else "list"),
+        replay_fraction=float(replay_fraction) if replay_resolved else 0.0,
         predict_batch=predict_batch,
         include_start=start_model is not None,
         device=str(device),
@@ -843,6 +1065,7 @@ def finetune(
         train=[v.summary() for v in train_volumes],
         val=[v.summary() for v in val_volumes],
         held_out=bool(val_volumes),
+        replay=replay_names,
         settings={k: v for k, v in settings.items() if k not in ("predict_batch", "include_start")},
     )
     if verbose:
@@ -855,8 +1078,15 @@ def finetune(
             f"settings: {settings['iterations']} steps, batch {settings['batch_size']}, "
             f"lr {settings['lr']:g}, "
             f"validation every {settings['val_every']}, early stopping {settings['early_stopping']}, "
-            f"device {device}" + (" (mixed precision)" if device.type == "cuda" and amp else ""),
+            f"threshold {settings['threshold']}, device {device}"
+            + (" (mixed precision)" if device.type == "cuda" and amp else ""),
         )
+        if replay_resolved:
+            _say(
+                True,
+                f"replay: {len(replay_resolved)} of our cutouts at {settings['replay_fraction']:g} "
+                "of each batch: " + ", ".join(replay_names),
+            )
         if device.type == "cpu" and not dry_run:
             _say(
                 True,
@@ -894,7 +1124,35 @@ def finetune(
     rounds = []
     _say(verbose, "training targets:")
     targets, weights, target_info = _targets(train_volumes, start_info, settings, verbose)
-    training_set = _TrainingSet(train_volumes, targets, weights, settings["crop_px"])
+    replay_set, replay_status, replay_info = None, "off", []
+    if replay_resolved:
+        replay_volumes, replay_status = _load_replay(
+            replay_resolved,
+            voxel_size_nm,
+            start_entry,
+            [v.name for v in train_volumes + val_volumes],
+            verbose,
+        )
+        if replay_volumes:
+            replay_targets, replay_weights, replay_info = _targets(
+                replay_volumes, start_info, settings, verbose
+            )
+            replay_set = _TrainingSet(replay_volumes, replay_targets, replay_weights, settings["crop_px"])
+        else:
+            settings["replay_fraction"] = 0.0
+
+    def training_data(targets, weights):
+        own = _TrainingSet(train_volumes, targets, weights, settings["crop_px"])
+        return _MixedSet(own, replay_set, settings["replay_fraction"]) if replay_set is not None else own
+
+    replay_record = dict(
+        requested=settings["replay"],
+        status=replay_status,
+        fraction=settings["replay_fraction"],
+        cutouts=[i["name"] for i in replay_info],
+        targets=replay_info,
+    )
+    training_set = training_data(targets, weights)
     state, best_score, best_step, metric, stopped, steps_run, seconds = _train(
         network, training_set, val_volumes, settings, device, verbose, log_rows, "1"
     )
@@ -907,7 +1165,7 @@ def finetune(
         _say(verbose, "labelling the clicks again with the fine-tuned model (relabel=True):")
         relabel_info = {"network": network, "device": device, "threshold": start_threshold}
         targets, weights, target_info = _targets(train_volumes, relabel_info, settings, verbose)
-        training_set = _TrainingSet(train_volumes, targets, weights, settings["crop_px"])
+        training_set = training_data(targets, weights)
         state2, score2, step2, metric, stopped2, steps2, seconds2 = _train(
             network,
             training_set,
@@ -931,21 +1189,31 @@ def finetune(
     # ---- threshold and report
     report_volumes = val_volumes if val_volumes else train_volumes
     after, _ = _evaluate_on(network, report_volumes, device, predict_batch, start_threshold)
-    if val_volumes:
-        table = after.get("painted") or after.get("points")
-        threshold, why = suggest_threshold(table, model_threshold=start_threshold)
-        source = "painted DCVs" if "painted" in after else "clicked DCVs"
-        why = f"{why} (pooled over the validation volumes, {source})"
-    else:
-        threshold, why = (
+    if threshold_rule == "fixed":
+        new_threshold, why = threshold_value, f"set by you (threshold={threshold_value:g})"
+    elif threshold_rule == "keep":
+        new_threshold, why = start_threshold, f"kept the start model's {start_threshold:g} (threshold='keep')"
+    elif not val_volumes:
+        new_threshold, why = (
             start_threshold,
             "kept the start model's: there is no validation volume to tune it on",
         )
+    elif threshold_rule == "size":
+        new_threshold, why = suggest_threshold_by_size(after["painted"])
+        why = f"{why} (threshold='size', pooled over the painted validation volumes)"
+    else:
+        table = after.get("painted") or after.get("points")
+        new_threshold, why = suggest_threshold(table, model_threshold=start_threshold)
+        source = "painted DCVs" if "painted" in after else "clicked DCVs"
+        why = f"{why} (threshold='retune', pooled over the validation volumes, {source})"
+    threshold = new_threshold
     report = dict(
         volumes=[v.name for v in report_volumes],
         held_out=bool(val_volumes),
+        replay=replay_record,
         finetuned=dict(
             threshold=float(threshold),
+            threshold_rule=threshold_rule,
             threshold_reason=why,
             at_threshold=_summarise(after, threshold),
             at_start_threshold=_summarise(after, start_threshold),
@@ -1016,6 +1284,7 @@ def finetune(
         z_context=kmd_train.Z_CONTEXT,
         input=input_spec,
         threshold=float(threshold),
+        threshold_rule=threshold_rule,
         threshold_rationale=why,
         architecture=architecture,
         inference=inference,
@@ -1037,6 +1306,7 @@ def finetune(
             start_zero_shot_scores=start_scores,
             volumes=dict(train=[v.summary() for v in train_volumes], val=[v.summary() for v in val_volumes]),
             targets=target_info,
+            replay=replay_record,
             steps_run=steps_run,
             best_step=best_step,
             stopped_early=bool(stopped),

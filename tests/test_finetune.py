@@ -114,6 +114,8 @@ def test_finetune_points_from_scratch_and_cli(tmp_path, capsys):
         "64",
         "--loss-px",
         "32",
+        "--threshold",
+        "0.6",
         "--quiet",
     ]
     with pytest.warns(DCVDetectWarning):
@@ -126,6 +128,7 @@ def test_finetune_points_from_scratch_and_cli(tmp_path, capsys):
     entry = json.loads((out / "dcvdetect_model.json").read_text())
     assert entry["parent"] is None and entry["dataset"] == "custom"
     assert entry["training"]["recipe"]["lr"] == 1e-3  # KMD's from-scratch rate
+    assert entry["threshold"] == 0.6 and entry["threshold_rule"] == "fixed"
     cli.main(["check", str(tmp_path / "em0.npy"), "--voxel-size", "45", "8", "8", "--model-path", str(out)])
     assert entry["name"] in capsys.readouterr().out
 
@@ -153,3 +156,164 @@ def test_choose_start_prefers_the_better_model(random_model, random_network):
     assert set(scores) == {"dcv-fafb-v2", "dcv-banc-v2"}
     assert best is (random_model if scores["dcv-banc-v2"] > scores["dcv-fafb-v2"] else worse)
     assert "chose" in why and len(volumes) == 1
+
+
+# ---------------------------------------------------------------- threshold rules
+def test_threshold_rules(random_model, tmp_path):
+    from dcvdetect.finetune import _threshold_rule
+
+    assert _threshold_rule("retune") == ("retune", None) and _threshold_rule(None) == ("retune", None)
+    assert _threshold_rule("SIZE") == ("size", None) and _threshold_rule("0.55") == ("fixed", 0.55)
+    with pytest.raises(ValueError, match="retune"):
+        _threshold_rule("best")
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        _threshold_rule(1.5)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DCVDetectWarning)
+        keep = dcvdetect.finetune(
+            _items("mask"),
+            start=random_model,
+            out_dir=tmp_path / "k",
+            threshold="keep",
+            verbose=False,
+            **TINY,
+        )
+        dcvdetect.finetune(
+            _items("mask"), start=random_model, out_dir=tmp_path / "f", threshold=0.55, verbose=False, **TINY
+        )
+    assert (
+        keep.model.threshold == random_model.threshold
+        and keep.report["finetuned"]["threshold_rule"] == "keep"
+    )
+    entry = json.loads((tmp_path / "f" / "dcvdetect_model.json").read_text())
+    assert entry["threshold"] == 0.55 and entry["threshold_rule"] == "fixed"
+    assert entry["training"]["recipe"]["threshold"] == 0.55
+
+
+def test_threshold_size_needs_painted_validation(random_model):
+    with pytest.raises(ValueError, match="only points"):
+        dcvdetect.finetune(
+            _items("mask", n=1),
+            val=_items("points", n=1),
+            start=random_model,
+            threshold="size",
+            dry_run=True,
+            verbose=False,
+            **TINY,
+        )
+
+
+def test_threshold_size_round_trip(random_model, tmp_path):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DCVDetectWarning)
+        result = dcvdetect.finetune(
+            _items("mask"),
+            start=random_model,
+            out_dir=tmp_path / "s",
+            threshold="size",
+            verbose=False,
+            **TINY,
+        )
+    entry = json.loads((tmp_path / "s" / "dcvdetect_model.json").read_text())
+    assert entry["threshold_rule"] == "size" and "size fidelity" in entry["threshold_rationale"]
+    assert "size_ratio" in result.report["finetuned"]["sweep"]["painted"]
+
+
+def test_size_fidelity_picks_the_painted_size():
+    from dcvdetect.scoring import size_fidelity, suggest_threshold_by_size
+    from dcvdetect.table import Table
+
+    table = Table({"threshold": np.array([0.5, 0.7, 0.9]), "object_f1": np.array([0.7, 0.8, 0.9])})
+    # two cutouts; predictions shrink as the threshold rises, the painted size stays 10 px
+    cutout = [
+        (np.full(5, 10.0), np.full(5, 12.0)),
+        (np.full(5, 10.0), np.full(5, 10.0)),
+        (np.full(5, 10.0), [8.0]),
+    ]
+    table = size_fidelity(table, [cutout, cutout])
+    assert np.allclose(table["size_ratio"], [1.2, 1.0, 0.8])
+    threshold, why = suggest_threshold_by_size(table)
+    assert threshold == 0.7 and "size fidelity" in why
+
+
+# ---------------------------------------------------------------- replay of our ground truth
+def _gt_zarr(path, seed):
+    import zarr
+
+    em, labels, _ = blobs(seed=seed)
+    root = zarr.open_group(str(path), mode="w", zarr_format=2)
+    volumes = root.create_group("volumes")
+    volumes.create_array("em", data=em)
+    volumes.create_array("dcv_annot", data=(labels * 255).astype(np.uint8))
+    volumes.create_array("cell_seg", data=np.ones(em.shape, np.uint8))
+    return path
+
+
+def test_replay_mixes_our_cutouts_and_never_validates_on_them(random_model, tmp_path, monkeypatch):
+    from dcvdetect import groundtruth
+    from dcvdetect.finetune import _MixedSet
+
+    fetched = []
+
+    def fake_fetch(name, dataset="banc", **_):
+        fetched.append((name, dataset))
+        return _gt_zarr(tmp_path / f"{name}.zarr", seed=len(fetched) + 20)
+
+    monkeypatch.setattr(groundtruth, "fetch_cutout", fake_fetch)
+    monkeypatch.setattr(groundtruth, "list_cutouts", lambda dataset: ["bancdcvsoma001", "bancdcvsoma002"])
+    items = _items("mask")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DCVDetectWarning)
+        result = dcvdetect.finetune(
+            items,
+            start=random_model,
+            out_dir=tmp_path / "r",
+            replay="banc",
+            replay_fraction=0.5,
+            verbose=False,
+            **TINY,
+        )
+    entry = json.loads((tmp_path / "r" / "dcvdetect_model.json").read_text())
+    replay = entry["training"]["replay"]
+    assert replay["status"] == "used" and replay["fraction"] == 0.5
+    assert sorted(replay["cutouts"]) == ["replay:bancdcvsoma001.zarr", "replay:bancdcvsoma002.zarr"]
+    assert sorted(fetched) == [("bancdcvsoma001", "banc"), ("bancdcvsoma002", "banc")]
+    assert not any(
+        "replay" in v["name"] or "bancdcvsoma" in v["name"] for v in entry["training"]["volumes"]["val"]
+    )
+    assert result.report["replay"]["cutouts"] == replay["cutouts"]
+
+    class Fixed:
+        def __init__(self, value):
+            self.value = value
+
+        def sample(self, rng, batch, crop):
+            return tuple(np.full((batch, 1, crop, crop), self.value, np.uint8) for _ in range(3))
+
+    images, _, _ = _MixedSet(Fixed(0), Fixed(1), 0.25).sample(np.random.default_rng(0), 4000, 2)
+    assert abs(images[:, 0, 0, 0].mean() - 0.25) < 0.03
+
+
+def test_replay_skips_your_own_volumes_and_warns_without_gcs(random_model, tmp_path, monkeypatch):
+    from dcvdetect import groundtruth
+    from dcvdetect.finetune import resolve_replay
+
+    with pytest.warns(DCVDetectWarning, match="not replayed"):
+        resolved = resolve_replay(["bancdcvsoma000", "dcvsoma26"], exclude=["bancdcvsoma000.zarr#1"])
+    assert resolved == [("dcvsoma26", "fafb")]
+
+    def no_gcs(*_, **__):
+        raise ImportError('the GCS ground truth needs: pip install "dcvdetect[gcs]"')
+
+    monkeypatch.setattr(groundtruth, "fetch_cutout", no_gcs)
+    with pytest.warns(DCVDetectWarning, match="REPLAY IS OFF"):
+        result = dcvdetect.finetune(
+            _items("mask"),
+            start=random_model,
+            out_dir=tmp_path / "n",
+            replay=["bancdcvsoma012"],
+            verbose=False,
+            **TINY,
+        )
+    assert result.report["replay"]["status"].startswith("unavailable")
+    assert result.report["replay"]["fraction"] == 0.0

@@ -225,6 +225,40 @@ FINETUNE_PARAMETERS = [
         source="dcvdetect (KMD trains a fixed length and keeps the best checkpoint)",
     ),
     Parameter(
+        "threshold",
+        "finetune",
+        "retune",
+        "retune / keep / size / 0-1",
+        "The new model's threshold. retune: best object F1 on the validation volumes (may fall well "
+        "below 0.8, which makes DCVs larger); keep: the start model's; size: median predicted DCV "
+        "diameter closest to the painted one (needs painted validation); a number sets it.",
+        "You measure DCV sizes (size or keep), or you count DCVs (retune).",
+        str,
+        source="retune: dcvdetect (suggest_threshold); size: KMD's rule for the released 0.8, "
+        "dcv-segmentation eval/scripts/evaluate_model.py:811-818, eval/README.md:35-36",
+    ),
+    Parameter(
+        "replay",
+        "finetune",
+        "off",
+        "fafb / banc / cutout names",
+        "Mix our painted soma cutouts into training (fafb / banc: 8 cutouts of that dataset; or "
+        "comma-separated names). From GCS (dcvdetect[gcs] and credentials); never validated on.",
+        "The fine-tuned model must keep working on our data too, or your annotation is very small.",
+        str,
+        source="dcvdetect",
+    ),
+    Parameter(
+        "replay_fraction",
+        "finetune",
+        "0.25",
+        "share of each batch",
+        "With replay: the share of training crops drawn from our cutouts.",
+        "Your data drifts too far from ours (raise) or barely improves (lower).",
+        float,
+        source="dcvdetect",
+    ),
+    Parameter(
         "lr",
         "finetune",
         "1e-3",
