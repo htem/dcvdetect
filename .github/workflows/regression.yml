@@ -27,7 +27,7 @@ jobs:
       - name: Stop without the GCS key
         if: env.HAS_KEY != 'true'
         run: echo "::notice::GCP_SA_KEY is not set; the regression workflow needs it to read the ground truth. Nothing to run."
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: env.HAS_KEY == 'true'
       - uses: astral-sh/setup-uv@v6
         if: env.HAS_KEY == 'true'
