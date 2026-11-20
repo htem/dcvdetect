@@ -11,8 +11,9 @@ the FAFB and BANC connectomes, with exactly the inference, instance segmentation
 metrics used for the published DCV tables. You can run it on our ground truth, on the public
 connectome EM, or on your own data.
 
-Authors: **Kevin Delgado** and **Alexander Shakeel Bates**. Licence: to be decided (ASB/KMD);
-until then no licence is granted and the repository is private.
+Authors: **Kevin Delgado** and **Alexander Shakeel Bates**. Licence: MIT ([LICENSE](LICENSE));
+the repository stays private until publication. Vendored third-party code (VesiclePy, PyTorch
+Connectomics, both MIT) keeps its own notices in `LICENSES/`.
 
 The logo is FAFB EM around one DCV that the FAFB model detects (outlined at the 0.8 threshold):
 soma ground-truth cutout `dcvsoma51`, section 1, centre y 730, x 738 px (8 nm px), 288 nm square;

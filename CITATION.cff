@@ -3,6 +3,7 @@ message: "If you use dcvdetect, please cite the paper and the data deposit below
 title: "dcvdetect: dense core vesicle detection in fly electron microscopy"
 type: software
 version: 0.1.0
+license: MIT
 date-released: 2026-11-19
 repository-code: "https://github.com/htem/dcvdetect"
 authors:
