@@ -1,0 +1,28 @@
+name: lint
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --only-group lint
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - name: mypy (public modules; KMD's vendored code is excluded)
+        env:
+          UV_TORCH_BACKEND: cpu
+        run: |
+          uv sync --all-extras
+          uv run mypy
+      - name: README parameters table is current
+        run: uv run python tools/gen_param_table.py --check

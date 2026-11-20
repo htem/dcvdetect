@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+dist/
+build/
+*.egg-info/
+.coverage
+coverage.xml
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+# weights and data never go in git: they are release assets / external
+*.pt
+*.pth
+*.zarr/
+*.n5/
+testdata/
+dcvdetect_example/

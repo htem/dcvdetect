@@ -1,0 +1,56 @@
+name: regression
+
+# The real-data checks.
+# 1. KMD's published dcvsoma51 numbers (voxel P/R 0.9139 / 0.8129): the cutout (KMD's copy, with
+#    the 50 nm-filtered painting he scored against) and the weights are assets of the v0.1.0
+#    release, downloaded with the built-in GITHUB_TOKEN. Always runs.
+# 2. The BANC ground-truth example: needs the repository secret GCP_SA_KEY (a Google
+#    service-account key with read access to gs://brain-and-nerve-cord_exports/dcv/); skipped,
+#    with a notice, without it.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays 06:17 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.GCP_SA_KEY != '' }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      UV_TORCH_BACKEND: cpu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: uv sync --all-extras
+      - name: Fetch the dcvsoma51 test cutout (release asset)
+        run: |
+          mkdir -p testdata
+          gh release download v0.1.0 --pattern dcvsoma51.zarr.tar --dir testdata
+          tar xf testdata/dcvsoma51.zarr.tar -C testdata
+      - name: Regression tests (KMD's published numbers)
+        env:
+          DCVDETECT_TEST_DATA: testdata
+        run: uv run pytest -m regression -v
+      - name: Note when the ground-truth example cannot run
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::GCP_SA_KEY is not set, so the BANC ground-truth example (GCS) is skipped."
+      - uses: google-github-actions/auth@v2
+        if: env.HAS_KEY == 'true'
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - name: BANC ground-truth example
+        if: env.HAS_KEY == 'true'
+        run: uv run dcvdetect example banc --out-dir example_out
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          name: banc-example
+          path: example_out

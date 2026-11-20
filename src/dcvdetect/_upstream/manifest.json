@@ -1,0 +1,205 @@
+{
+  "definitions": {
+    "eval/scripts/evaluate_model.py::PIPELINE_IOU_THRESH": {
+      "lines": "104-104",
+      "module": "postproc",
+      "sha256": "5b89369afe119b2025aaadf47185dd5fe3b79f9c90ee41c76141b299df434444",
+      "use": "verbatim"
+    },
+    "eval/scripts/evaluate_model.py::PIPELINE_MIN_OVERLAP_PX": {
+      "lines": "105-105",
+      "module": "postproc",
+      "sha256": "279359f558a9a11a2ddde303e4e8f12f5dda33b94e4968ca82bc9a41c273373b",
+      "use": "verbatim"
+    },
+    "eval/scripts/evaluate_model.py::_keep_whole_by_roi": {
+      "lines": "402-422",
+      "module": "evaluation",
+      "sha256": "703ddb1c50bdb7f394673e390cd3e102266e6cb2bb9f149512f128e858764d64",
+      "use": "verbatim"
+    },
+    "eval/scripts/evaluate_model.py::apparent_diameters": {
+      "lines": "425-441",
+      "module": "evaluation",
+      "sha256": "0ccf290611445ebad1ac142deb1f9f4be40fc5a6780bce9e64e161742b6a97e6",
+      "use": "verbatim"
+    },
+    "eval/scripts/evaluate_model.py::gt_instance_labels": {
+      "lines": "393-399",
+      "module": "evaluation",
+      "sha256": "0783af3cdccfddd5b2845d49ee902697af505bccaeb37764e5a102acf07f9a85",
+      "use": "verbatim"
+    },
+    "eval/scripts/evaluate_model.py::instance_metrics": {
+      "lines": "444-528",
+      "module": "evaluation",
+      "sha256": "e303be6217575b1c4c1bc7e8dcec88bc77834ad6382eda00f7ef748290ea58ce",
+      "use": "verbatim"
+    },
+    "eval/scripts/evaluate_model.py::pipeline_instance_labels": {
+      "lines": "108-135",
+      "module": "postproc",
+      "sha256": "8d6c103506ef76dc20b80db5e1a95353c08912ffa942c02a0a07764c05ea114a",
+      "use": "verbatim"
+    },
+    "eval/scripts/evaluate_model.py::predict_slice": {
+      "lines": "315-358",
+      "module": "postproc",
+      "sha256": "607f130ae9dd7183ee03a6274d6788cab96d99e17a626032a4ecfd373cd054a6",
+      "use": "verbatim"
+    },
+    "eval/scripts/evaluate_model.py::prf": {
+      "lines": "531-535",
+      "module": "evaluation",
+      "sha256": "744b3d4bc312e754a3365c3f2fee0a4a9d2bcf08d763f3d26fd8ebfc248ded6c",
+      "use": "verbatim"
+    },
+    "inference/pipeline/build_cell_dcv_master.py::main": {
+      "lines": "103-260",
+      "module": null,
+      "sha256": "ea7fc9971f81ae0213a43c74f04a8e12c4139edc35130d50dd0fb5bebb96f930",
+      "use": "reference (is_rep, n_slices, max_diameter_px in dcvdetect.metrics)"
+    },
+    "inference/pipeline/build_subpixel_export.py::pick_representatives": {
+      "lines": "57-91",
+      "module": null,
+      "sha256": "3d8433c0e63e2f133850c2cfd9294523bf09becf526ad98e56542282e575210c",
+      "use": "reference (is_rep_subpixel in dcvdetect.metrics)"
+    },
+    "inference/pipeline/generate_instance_seg_cell_level.py::DIL_ITER": {
+      "lines": "109-109",
+      "module": "enriched",
+      "sha256": "9822c4664a0d4d961e4db9e07994286750ac9b857c6fd8b64c71dd463063c589",
+      "use": "verbatim"
+    },
+    "inference/pipeline/generate_instance_seg_cell_level.py::IOU_THRESH": {
+      "lines": "104-104",
+      "module": "enriched",
+      "sha256": "6a6c52caf65a222dae84de1b812e3e41e9b22edc6162fa98c4ea4a1cdc71ce20",
+      "use": "verbatim"
+    },
+    "inference/pipeline/generate_instance_seg_cell_level.py::MIN_OVERLAP_PX": {
+      "lines": "105-105",
+      "module": "enriched",
+      "sha256": "9cbd1026f795b06d2d119c24df847ca50be8bbbe48a94d2eb69be9e2468cef13",
+      "use": "verbatim"
+    },
+    "inference/pipeline/generate_instance_seg_cell_level.py::PRED_NM": {
+      "lines": "87-87",
+      "module": "enriched",
+      "sha256": "d45cc390d8b75a708c0123782cd6b5c447248e010561a9be53e785e841f8c6f0",
+      "use": "verbatim"
+    },
+    "inference/pipeline/generate_instance_seg_cell_level.py::PRED_STRIDE": {
+      "lines": "90-90",
+      "module": "enriched",
+      "sha256": "50ea7d4ed9cc13a905cf8d408bd57e8e1950da188017c6f4cc8af1a600b4a5c2",
+      "use": "verbatim"
+    },
+    "inference/pipeline/generate_instance_seg_cell_level.py::attribute": {
+      "lines": "251-281",
+      "module": "enriched",
+      "sha256": "af5a5b6d2c576c197d027a68cab949c204e2aac237cdd681ca05f8a276c45473",
+      "use": "verbatim"
+    },
+    "inference/pipeline/generate_instance_seg_cell_level.py::enriched_rows": {
+      "lines": "284-404",
+      "module": "enriched",
+      "sha256": "9c8a8570ae28cbd5fd6acdd87bed08eaeb3491a496aa4cf0ec052ae8ccc779a7",
+      "use": "verbatim"
+    },
+    "inference/pipeline/inference.py::INNER_SIZE": {
+      "lines": "35-35",
+      "module": null,
+      "sha256": "1c9893903a7a1af64b1d075f7e58feec55e57c5343de11562ba97a2db7bb4ac3",
+      "use": "reference (dcvdetect.inference.INNER_PX)"
+    },
+    "inference/pipeline/inference.py::MARGIN": {
+      "lines": "36-36",
+      "module": null,
+      "sha256": "1c1604ff2479d8b810a14d12921144e0ce3d724acbabadc43ff0ccd24d0910bf",
+      "use": "reference (dcvdetect.inference.MARGIN_PX)"
+    },
+    "inference/pipeline/inference.py::SlabDataset": {
+      "lines": "143-205",
+      "module": null,
+      "sha256": "6d4d06d5ddf5a1a22c2c12c59258213ae99b8f264ba881e2402613a2af493f09",
+      "use": "reference (z clamping and /255 normalisation in dcvdetect.inference)"
+    },
+    "inference/pipeline/subpixel_geometry.py::<whole file>": {
+      "module": "subpixel_geometry",
+      "sha256": "73c0eb48a87af9d658f60b7f1a8d2e6d65a3e2f6e07c5cf982caf066df049615",
+      "use": "verbatim"
+    },
+    "inference/pipeline/utils.py::GRID_NM": {
+      "lines": "430-430",
+      "module": "postproc",
+      "sha256": "73ff8adabe23878ef96190996dd8d38faa07ce73ba976d58aae4acab72c8b5f1",
+      "use": "verbatim"
+    },
+    "inference/pipeline/utils.py::SEED_MIN_DISTANCE": {
+      "lines": "441-441",
+      "module": "postproc",
+      "sha256": "1ab19800e032a6760374a2064fe66ae0f8dba2b3596729fc8264244800f54dc9",
+      "use": "verbatim"
+    },
+    "inference/pipeline/utils.py::SEED_MIN_DISTANCE_NM": {
+      "lines": "425-425",
+      "module": "postproc",
+      "sha256": "016a8bafba9044e297b4e449d7e1b0b4861816ed6257fac811f0f6830fdfc400",
+      "use": "verbatim"
+    },
+    "inference/pipeline/utils.py::SEED_SMOOTH_SIGMA_NM": {
+      "lines": "426-426",
+      "module": "postproc",
+      "sha256": "e7844010f8668cfb0463885084e590f358d0e2157700e4298f45ca38a6fa5333",
+      "use": "verbatim"
+    },
+    "inference/pipeline/utils.py::UnionFind": {
+      "lines": "605-626",
+      "module": "postproc",
+      "sha256": "eacb691ecb9ec305ad136e81720ccc1303ef3373e34063ba6598ba599aa46555",
+      "use": "verbatim"
+    },
+    "inference/pipeline/utils.py::_process_single_slice": {
+      "lines": "444-524",
+      "module": "postproc",
+      "sha256": "77050dd5f0edf98a5a971e02e0511f14ec5eebcc92f87e7194655244985871fb",
+      "use": "verbatim"
+    },
+    "inference/pipeline/utils.py::seed_params": {
+      "lines": "433-436",
+      "module": "postproc",
+      "sha256": "5e15b705f3a6beafd3c0eee758ecbfed8a002e1998fb44547b4828316982a7cd",
+      "use": "verbatim"
+    },
+    "inference/pipeline/utils.py::segment_dcvs_watershed_par": {
+      "lines": "527-558",
+      "module": null,
+      "sha256": "cf77963f410bc46b16261660578122569d4377cb9cae7c62515500c8b23c4bf9",
+      "use": "adapted (dcvdetect.postprocess.watershed_sections: serial, no joblib)"
+    },
+    "inference/pipeline/utils.py::stitch_2d_labels_to_3d": {
+      "lines": "628-693",
+      "module": "postproc",
+      "sha256": "6a9efd985e949d33bd722a190247861e13e9e2b8e1db66c72ef571f6a49e0ae9",
+      "use": "verbatim"
+    },
+    "train/models.py::UNet": {
+      "lines": "273-378",
+      "module": "unet",
+      "sha256": "11c0fc85104559d770f3bab940c79b8bd56fd2d2c0f2ab9697ef999f30dc6dfd",
+      "use": "verbatim"
+    },
+    "train/utils_v2.py::Zarr2DDatasetV2": {
+      "lines": "225-563",
+      "module": null,
+      "sha256": "148c05e5c85e3334eb4e83cc5fff494de5ca31c0f3a5e1ffce1783133eb7b9cf",
+      "use": "reference (training normalisation em/255 and z replicate padding)"
+    }
+  },
+  "upstream_commit": "956fe743871ed4d6044cfa962975146c4ab0ba28",
+  "upstream_dirty": false,
+  "upstream_repo": "https://github.com/htem/dcv-segmentation",
+  "vendored_on": "2026-11-19"
+}

@@ -1,0 +1,53 @@
+cff-version: 1.2.0
+message: "If you use dcvdetect, please cite the paper and the data deposit below, and this software."
+title: "dcvdetect: dense core vesicle detection in fly electron microscopy"
+type: software
+version: 0.1.0
+date-released: 2026-11-19
+repository-code: "https://github.com/htem/dcvdetect"
+authors:
+  - given-names: Alexander Shakeel
+    family-names: Bates
+  - given-names: Kevin
+    family-names: Delgado
+preferred-citation:
+  type: article
+  title: "TODO: the DCV paper (preprint and journal reference when published)"
+  authors:
+    - given-names: Alexander Shakeel
+      family-names: Bates
+    - given-names: Kevin
+      family-names: Delgado
+  notes: "Placeholder until the paper is public; the full author list goes here."
+references:
+  - type: dataset
+    title: "Dense core vesicle detections and ground truth for FAFB and BANC"
+    doi: "10.7910/DVN/AJTJKJ"
+    repository: "https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/AJTJKJ"
+    authors:
+      - name: "TODO: the deposit's authors"
+    notes: "Harvard Dataverse deposit; draft until published."
+  - type: article
+    title: "A complete electron microscopy volume of the brain of adult Drosophila melanogaster"
+    doi: "10.1016/j.cell.2018.06.019"
+    authors:
+      - family-names: Zheng
+        given-names: Zhihao
+    journal: Cell
+    year: 2018
+  - type: article
+    title: "Neuronal wiring diagram of an adult brain"
+    doi: "10.1038/s41586-024-07558-y"
+    authors:
+      - family-names: Dorkenwald
+        given-names: Sven
+    journal: Nature
+    year: 2024
+  - type: article
+    title: "Distributed control circuits across a brain-and-cord connectome"
+    authors:
+      - family-names: Bates
+        given-names: Alexander Shakeel
+    journal: Nature
+    year: 2026
+    notes: "BANC; preprint bioRxiv 2025"

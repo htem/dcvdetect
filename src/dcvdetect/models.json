@@ -1,0 +1,528 @@
+{
+  "schema_version": 1,
+  "about": "Released dcvdetect models. One entry per model; 'latest' = newest release_date among role 'production' for a dataset and domain. Written by dcv-segmentation release/export_to_dcvdetect.py; see README 'How versions work'.",
+  "models": [
+    {
+      "name": "dcv-fafb-v2",
+      "dataset": "fafb",
+      "domains": [
+        "soma",
+        "cell"
+      ],
+      "version": "2.0.0",
+      "release_date": "2026-10-19",
+      "role": "production",
+      "description": "FAFB DCV detector v2.0.0: 2.5D U-Net (3 sections in, centre section out), one model for soma and whole-cell DCVs",
+      "training_data": "FAFB v14 EM at 8 nm: 34 soma cutouts and 5 whole-cell (neuropil) cutouts with painted DCV masks (ground-truth floor 50 nm); checkpoint selected at step 15,444 on the soma and whole-cell validation cutouts",
+      "voxel_size_nm": [
+        40.0,
+        8.0,
+        8.0
+      ],
+      "z_context": 3,
+      "input": {
+        "normalization": "uint8 EM / 255, no other normalisation; z neighbours replicated at the volume's edges",
+        "downsample": "mean",
+        "em_source": "FAFB v14 8 nm mip (flywire/fafbv14 on BossDB)"
+      },
+      "threshold": 0.8,
+      "threshold_rationale": "chosen on size fidelity: at 0.8 the median predicted DCV diameter equals the median ground-truth diameter (eval/README.md)",
+      "architecture": {
+        "class": "UNet",
+        "in_channels": 3,
+        "out_channels": 1,
+        "depth": 4,
+        "initial_features": 16,
+        "parameters": 1942577
+      },
+      "inference": {
+        "inner_px": 1024,
+        "margin_px": 64,
+        "quantization": "round"
+      },
+      "postprocess": {
+        "seed_min_distance_nm": 32.0,
+        "seed_smooth_sigma_nm": 8.0,
+        "stitch_iou": 0.15,
+        "stitch_min_overlap_px": 3,
+        "min_diameter_nm": 50.0,
+        "presets": [
+          "production",
+          "evaluation"
+        ]
+      },
+      "metrics": {
+        "cross_validation": {
+          "threshold": 0.8,
+          "n_cutouts": 46,
+          "voxel_precision": 0.8911,
+          "voxel_recall": 0.7577,
+          "object_precision": 0.8674,
+          "object_precision_detected_over_predicted": 0.8339,
+          "object_recall": 0.8761,
+          "n_gt_objects": 10105,
+          "counts": {
+            "tp": 2442161,
+            "fp": 298311,
+            "fn": 781142,
+            "inst_tp": 8853,
+            "inst_fp": 1353,
+            "inst_fn": 1252,
+            "n_gt": 10105,
+            "n_pred": 10617
+          },
+          "scoring": {
+            "mode": "tiled",
+            "margin": 64,
+            "inner": 1024,
+            "quantize_uint8": true,
+            "postproc": "pipeline",
+            "gt_instances": "pipeline",
+            "instance_xy_stride": 1,
+            "inst_overlap": 0.25,
+            "min_pred_diam": 6.25,
+            "score_margin": "64 (not recorded in the summary; per eval/README.md)",
+            "seed_min_distance_nm": 32.0,
+            "seed_smooth_sigma_nm": 8.0
+          },
+          "source": [
+            "eval/results/cv_fafb/fafbcvf0_test_summary.json",
+            "eval/results/cv_fafb/fafbcvf1_test_summary.json",
+            "eval/results/cv_fafb/fafbcvf2_test_summary.json",
+            "eval/results/cv_fafb/fafbcvf3_test_summary.json",
+            "eval/results/cv_fafb/fafbcvf4_test_summary.json"
+          ],
+          "note": "pooled over the folds: each cutout scored by a fold model trained and selected without it, so this measures the training recipe, not this checkpoint itself"
+        },
+        "held_out_soma_test": {
+          "threshold": 0.8,
+          "n_cutouts": 6,
+          "voxel_precision": 0.9053,
+          "voxel_recall": 0.877,
+          "object_precision": 0.8882,
+          "object_precision_detected_over_predicted": 0.8697,
+          "object_recall": 0.9338,
+          "n_gt_objects": 1208,
+          "counts": {
+            "tp": 489495,
+            "fp": 51189,
+            "fn": 68650,
+            "inst_tp": 1128,
+            "inst_fp": 142,
+            "inst_fn": 80,
+            "n_gt": 1208,
+            "n_pred": 1297
+          },
+          "scoring": {
+            "mode": "tiled",
+            "margin": 64,
+            "inner": 1024,
+            "quantize_uint8": true,
+            "postproc": "pipeline",
+            "gt_instances": "pipeline",
+            "instance_xy_stride": 1,
+            "inst_overlap": 0.25,
+            "min_pred_diam": 6.25,
+            "score_margin": "64 (not recorded in the summary; per eval/README.md)",
+            "seed_min_distance_nm": 32.0,
+            "seed_smooth_sigma_nm": 8.0
+          },
+          "source": [
+            "eval/results/fafbFINAL_soma_test_summary.json"
+          ]
+        },
+        "held_out_cell_val": {
+          "threshold": 0.8,
+          "n_cutouts": 3,
+          "voxel_precision": 0.7643,
+          "voxel_recall": 0.6791,
+          "object_precision": 0.837,
+          "object_precision_detected_over_predicted": 0.8306,
+          "object_recall": 0.7487,
+          "n_gt_objects": 1166,
+          "counts": {
+            "tp": 75087,
+            "fp": 23160,
+            "fn": 35478,
+            "inst_tp": 873,
+            "inst_fp": 170,
+            "inst_fn": 293,
+            "n_gt": 1166,
+            "n_pred": 1051
+          },
+          "scoring": {
+            "mode": "tiled",
+            "margin": 64,
+            "inner": 1024,
+            "quantize_uint8": true,
+            "postproc": "pipeline",
+            "gt_instances": "pipeline",
+            "instance_xy_stride": 1,
+            "inst_overlap": 0.25,
+            "min_pred_diam": 6.25,
+            "score_margin": "64 (not recorded in the summary; per eval/README.md)",
+            "seed_min_distance_nm": 32.0,
+            "seed_smooth_sigma_nm": 8.0
+          },
+          "source": [
+            "eval/results/fafbFINAL_syn_val_summary.json"
+          ]
+        }
+      },
+      "source": {
+        "checkpoint": "o2:/n/data3_vast/hms/neurobio/htem2/users/kd193/banc_dcv/train/checkpoints/bancsyn/unet_20261019_0801_v2_fafbsoma_fafbsyn8nm_4depth_z3_crop320loss256_scratch_dicefix_lr0.001_cosine/best_model.pt",
+        "checkpoint_sha256": "6c642ca0f90c93d7a4b75eb2160840314bc81d93c9d99f97f4b1933dd3654776",
+        "training": {
+          "epoch": 351,
+          "step": 15444,
+          "max_steps": 24000,
+          "select_on": "ap",
+          "z_context": 3,
+          "crop_size": 320,
+          "loss_size": 256,
+          "datasets": [
+            "fafb",
+            "fafb_syn"
+          ],
+          "lr": 0.001,
+          "seed": 42
+        },
+        "dcv_segmentation_commit": "48ccec5c7ab0a2d8f1b606e31f16f4a3ce6afcf7"
+      },
+      "weights": {
+        "repo": "htem/dcvdetect",
+        "release_tag": "v0.1.0",
+        "filename": "dcv-fafb-v2.pt",
+        "url": "https://github.com/htem/dcvdetect/releases/download/v0.1.0/dcv-fafb-v2.pt",
+        "sha256": "9bfaa9def5bfabaf50d5b9ac4f75804fd9257e8baa5d337991a74fc8e6e4fe57",
+        "size_bytes": 7820803
+      },
+      "code": {
+        "vendored_from_commit": "a281e172315742c051db24892d3287cce059ec2b",
+        "source_fingerprint": "448c52f4e497969c9d055a5666016c4f05e3c5c36a3e5aaa901ca3e2408b95b9"
+      }
+    },
+    {
+      "name": "dcv-banc-v2",
+      "dataset": "banc",
+      "domains": [
+        "soma",
+        "cell"
+      ],
+      "version": "2.0.0",
+      "release_date": "2026-10-19",
+      "role": "production",
+      "description": "BANC DCV detector v2.0.0: 2.5D U-Net (3 sections in, centre section out), one model for soma and whole-cell DCVs",
+      "training_data": "BANC EM-4nm decimated to 8 nm: 34 soma cutouts and 3 whole-cell (neuropil) cutouts with painted DCV masks (ground-truth floor 50 nm); checkpoint selected at step 7,236 on the soma and whole-cell validation cutouts",
+      "voxel_size_nm": [
+        45.0,
+        8.0,
+        8.0
+      ],
+      "z_context": 3,
+      "input": {
+        "normalization": "uint8 EM / 255, no other normalisation; z neighbours replicated at the volume's edges",
+        "downsample": "decimate",
+        "em_source": "BANC EM-4nm decimated [::2, ::2] to 8 nm"
+      },
+      "threshold": 0.8,
+      "threshold_rationale": "chosen on size fidelity: at 0.8 the median predicted DCV diameter equals the median ground-truth diameter (eval/README.md)",
+      "architecture": {
+        "class": "UNet",
+        "in_channels": 3,
+        "out_channels": 1,
+        "depth": 4,
+        "initial_features": 16,
+        "parameters": 1942577
+      },
+      "inference": {
+        "inner_px": 1024,
+        "margin_px": 64,
+        "quantization": "round"
+      },
+      "postprocess": {
+        "seed_min_distance_nm": 32.0,
+        "seed_smooth_sigma_nm": 8.0,
+        "stitch_iou": 0.15,
+        "stitch_min_overlap_px": 3,
+        "min_diameter_nm": 50.0,
+        "presets": [
+          "production",
+          "evaluation"
+        ]
+      },
+      "metrics": {
+        "cross_validation": {
+          "threshold": 0.8,
+          "n_cutouts": 46,
+          "voxel_precision": 0.803,
+          "voxel_recall": 0.6903,
+          "object_precision": 0.7498,
+          "object_precision_detected_over_predicted": 0.7216,
+          "object_recall": 0.8361,
+          "n_gt_objects": 13302,
+          "counts": {
+            "tp": 2361904,
+            "fp": 579364,
+            "fn": 1059557,
+            "inst_tp": 11122,
+            "inst_fp": 3711,
+            "inst_fn": 2180,
+            "n_gt": 13302,
+            "n_pred": 15414
+          },
+          "scoring": {
+            "mode": "tiled",
+            "margin": 64,
+            "inner": 1024,
+            "quantize_uint8": true,
+            "postproc": "pipeline",
+            "gt_instances": "pipeline",
+            "instance_xy_stride": 1,
+            "inst_overlap": 0.25,
+            "min_pred_diam": 6.25,
+            "score_margin": "64 (not recorded in the summary; per eval/README.md)",
+            "seed_min_distance_nm": 32.0,
+            "seed_smooth_sigma_nm": 8.0
+          },
+          "source": [
+            "eval/results/cv_banc/banccvf0_test_summary.json",
+            "eval/results/cv_banc/banccvf1_test_summary.json",
+            "eval/results/cv_banc/banccvf2_test_summary.json",
+            "eval/results/cv_banc/banccvf3_test_summary.json",
+            "eval/results/cv_banc/banccvf4_test_summary.json"
+          ],
+          "note": "pooled over the folds: each cutout scored by a fold model trained and selected without it, so this measures the training recipe, not this checkpoint itself"
+        },
+        "held_out_soma_test": {
+          "threshold": 0.8,
+          "n_cutouts": 6,
+          "voxel_precision": 0.6626,
+          "voxel_recall": 0.7553,
+          "object_precision": 0.6816,
+          "object_precision_detected_over_predicted": 0.6776,
+          "object_recall": 0.9105,
+          "n_gt_objects": 3116,
+          "counts": {
+            "tp": 356873,
+            "fp": 181742,
+            "fn": 115628,
+            "inst_tp": 2837,
+            "inst_fp": 1325,
+            "inst_fn": 279,
+            "n_gt": 3116,
+            "n_pred": 4187
+          },
+          "scoring": {
+            "mode": "tiled",
+            "margin": 64,
+            "inner": 1024,
+            "quantize_uint8": true,
+            "postproc": "pipeline",
+            "gt_instances": "pipeline",
+            "instance_xy_stride": 1,
+            "inst_overlap": 0.25,
+            "min_pred_diam": 6.25,
+            "score_margin": "64 (not recorded in the summary; per eval/README.md)",
+            "seed_min_distance_nm": 32.0,
+            "seed_smooth_sigma_nm": 8.0
+          },
+          "source": [
+            "eval/results/bancFINAL_soma_test_summary.json"
+          ]
+        },
+        "held_out_cell_val": {
+          "threshold": 0.8,
+          "n_cutouts": 1,
+          "voxel_precision": 0.7012,
+          "voxel_recall": 0.7523,
+          "object_precision": 0.7373,
+          "object_precision_detected_over_predicted": 0.7041,
+          "object_recall": 0.8103,
+          "n_gt_objects": 232,
+          "counts": {
+            "tp": 15362,
+            "fp": 6547,
+            "fn": 5058,
+            "inst_tp": 188,
+            "inst_fp": 67,
+            "inst_fn": 44,
+            "n_gt": 232,
+            "n_pred": 267
+          },
+          "scoring": {
+            "mode": "tiled",
+            "margin": 64,
+            "inner": 1024,
+            "quantize_uint8": true,
+            "postproc": "pipeline",
+            "gt_instances": "pipeline",
+            "instance_xy_stride": 1,
+            "inst_overlap": 0.25,
+            "min_pred_diam": 6.25,
+            "score_margin": "64 (not recorded in the summary; per eval/README.md)",
+            "seed_min_distance_nm": 32.0,
+            "seed_smooth_sigma_nm": 8.0
+          },
+          "source": [
+            "eval/results/bancFINAL_syn_val_summary.json"
+          ]
+        }
+      },
+      "source": {
+        "checkpoint": "o2:/n/data3_vast/hms/neurobio/htem2/users/kd193/banc_dcv/train/checkpoints/bancsyn/unet_20261019_0908_v2_banc_bancsyn8nmraw_4depth_z3_crop320loss256_scratch_dicefix_lr0.001_cosine/best_model.pt",
+        "checkpoint_sha256": "879f7a6baaa9cb5dbf9fedc9d2ecccaa85ae487a7df4b8356b056fa26ab0c0af",
+        "training": {
+          "epoch": 402,
+          "step": 7236,
+          "max_steps": 24000,
+          "select_on": "ap",
+          "z_context": 3,
+          "crop_size": 320,
+          "loss_size": 256,
+          "datasets": [
+            "banc",
+            "banc_syn"
+          ],
+          "lr": 0.001,
+          "seed": 42
+        },
+        "dcv_segmentation_commit": "48ccec5c7ab0a2d8f1b606e31f16f4a3ce6afcf7"
+      },
+      "weights": {
+        "repo": "htem/dcvdetect",
+        "release_tag": "v0.1.0",
+        "filename": "dcv-banc-v2.pt",
+        "url": "https://github.com/htem/dcvdetect/releases/download/v0.1.0/dcv-banc-v2.pt",
+        "sha256": "a9affcd81583973f437cab6d25a8853b2591e1720a55666058e2019466048fa9",
+        "size_bytes": 7820803
+      },
+      "code": {
+        "vendored_from_commit": "a281e172315742c051db24892d3287cce059ec2b",
+        "source_fingerprint": "448c52f4e497969c9d055a5666016c4f05e3c5c36a3e5aaa901ca3e2408b95b9"
+      }
+    },
+    {
+      "name": "dcv-fafb-v2-cvf0",
+      "dataset": "fafb",
+      "domains": [
+        "soma",
+        "cell"
+      ],
+      "version": "2.0.0",
+      "release_date": "2026-10-21",
+      "role": "cross_validation_fold",
+      "description": "FAFB v2 cross-validation fold 0 model (for the regression test, not for use)",
+      "training_data": "FAFB v2 recipe, cross-validation fold 0: trained and selected without the 5 cutouts of train/dataset/cv/fafb_f0_test.lst (which include dcvsoma51); used by dcvdetect's regression test",
+      "voxel_size_nm": [
+        40.0,
+        8.0,
+        8.0
+      ],
+      "z_context": 3,
+      "input": {
+        "normalization": "uint8 EM / 255, no other normalisation; z neighbours replicated at the volume's edges",
+        "downsample": "mean",
+        "em_source": "FAFB v14 8 nm mip (flywire/fafbv14 on BossDB)"
+      },
+      "threshold": 0.8,
+      "threshold_rationale": "chosen on size fidelity: at 0.8 the median predicted DCV diameter equals the median ground-truth diameter (eval/README.md)",
+      "architecture": {
+        "class": "UNet",
+        "in_channels": 3,
+        "out_channels": 1,
+        "depth": 4,
+        "initial_features": 16,
+        "parameters": 1942577
+      },
+      "inference": {
+        "inner_px": 1024,
+        "margin_px": 64,
+        "quantization": "round"
+      },
+      "postprocess": {
+        "seed_min_distance_nm": 32.0,
+        "seed_smooth_sigma_nm": 8.0,
+        "stitch_iou": 0.15,
+        "stitch_min_overlap_px": 3,
+        "min_diameter_nm": 50.0,
+        "presets": [
+          "production",
+          "evaluation"
+        ]
+      },
+      "metrics": {
+        "cross_validation": {
+          "threshold": 0.8,
+          "n_cutouts": 5,
+          "voxel_precision": 0.8886,
+          "voxel_recall": 0.8092,
+          "object_precision": 0.9465,
+          "object_precision_detected_over_predicted": 0.9292,
+          "object_recall": 0.9328,
+          "n_gt_objects": 1801,
+          "counts": {
+            "tp": 182772,
+            "fp": 22906,
+            "fn": 43090,
+            "inst_tp": 1680,
+            "inst_fp": 95,
+            "inst_fn": 121,
+            "n_gt": 1801,
+            "n_pred": 1808
+          },
+          "scoring": {
+            "mode": "tiled",
+            "margin": 64,
+            "inner": 1024,
+            "quantize_uint8": true,
+            "postproc": "pipeline",
+            "gt_instances": "pipeline",
+            "instance_xy_stride": 1,
+            "inst_overlap": 0.25,
+            "min_pred_diam": 6.25,
+            "score_margin": "64 (not recorded in the summary; per eval/README.md)",
+            "seed_min_distance_nm": 32.0,
+            "seed_smooth_sigma_nm": 8.0
+          },
+          "source": [
+            "eval/results/cv_fafb/fafbcvf0_test_summary.json"
+          ],
+          "note": "pooled over the folds: each cutout scored by a fold model trained and selected without it, so this measures the training recipe, not this checkpoint itself"
+        }
+      },
+      "source": {
+        "checkpoint": "o2:/n/data3_vast/hms/neurobio/htem2/users/kd193/banc_dcv/train/checkpoints/bancsyn/unet_20261021_0324_v2_fafbsoma_fafbsyn8nm_4depth_z3_crop320loss256_scratch_dicefix_lr0.001_cosine_cvf0/best_model.pt",
+        "checkpoint_sha256": "b42c1d709f825f855d846e33ab29382803609cd719109a077771db2577722067",
+        "training": {
+          "epoch": 162,
+          "step": 7290,
+          "max_steps": 24000,
+          "select_on": "ap",
+          "z_context": 3,
+          "crop_size": 320,
+          "loss_size": 256,
+          "datasets": [
+            "fafb",
+            "fafb_syn"
+          ],
+          "lr": 0.001,
+          "seed": 42
+        },
+        "dcv_segmentation_commit": "48ccec5c7ab0a2d8f1b606e31f16f4a3ce6afcf7"
+      },
+      "weights": {
+        "repo": "htem/dcvdetect",
+        "release_tag": "v0.1.0",
+        "filename": "dcv-fafb-v2-cvf0.pt",
+        "url": "https://github.com/htem/dcvdetect/releases/download/v0.1.0/dcv-fafb-v2-cvf0.pt",
+        "sha256": "f4b3cc18cf3c2a6eb70f7c61c71ebe3677cb0c8bf9b2c77d3b565cf6644fadb4",
+        "size_bytes": 7821423
+      },
+      "code": {
+        "vendored_from_commit": "a281e172315742c051db24892d3287cce059ec2b",
+        "source_fingerprint": "448c52f4e497969c9d055a5666016c4f05e3c5c36a3e5aaa901ca3e2408b95b9"
+      }
+    }
+  ]
+}

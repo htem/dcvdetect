@@ -1,0 +1,119 @@
+"""dcvdetect: find dense core vesicles (DCVs) in fly electron microscopy.
+
+The detectors are the 2.5D U-Nets trained by Kevin Delgado (KMD) on the FAFB and BANC
+connectomes, packaged with exactly the inference, instance segmentation and per-DCV
+metrics used for the published DCV tables.
+
+    import dcvdetect
+    dcvdetect.list_models()
+    model = dcvdetect.load_model(dataset="banc")            # newest BANC model
+    prob, dcvs = model.detect(em, voxel_size_nm=(45, 8, 8))  # em: (z, y, x) uint8
+    dcvs.table                                               # one row per DCV
+
+or in one call: dcvdetect.detect(em, voxel_size_nm=..., dataset="fafb").
+"""
+
+from ._warnings import DCVDetectWarning
+from .groundtruth import fetch_cutout, list_cutouts, load_cutout
+from .images import write_overlays
+from .model import DCVModel, load_model
+from .postprocess import PRESETS, Segmentation
+from .preview import preview
+from .registry import list_models, load_registry, select_model
+from .scoring import evaluate, pool_scores, suggest_threshold
+from .table import Table
+from .volume import open_volume
+
+__version__ = "0.1.0"
+__all__ = [
+    "PRESETS",
+    "DCVDetectWarning",
+    "DCVModel",
+    "Segmentation",
+    "Table",
+    "__version__",
+    "detect",
+    "evaluate",
+    "fetch_cutout",
+    "list_cutouts",
+    "list_models",
+    "load_cutout",
+    "load_model",
+    "load_registry",
+    "measure",
+    "open_volume",
+    "pool_scores",
+    "preview",
+    "select_model",
+    "suggest_threshold",
+    "write_overlays",
+]
+
+
+def detect(
+    em,
+    voxel_size_nm=None,
+    dataset="banc",
+    domain="soma",
+    version="latest",
+    device=None,
+    weights=None,
+    metrics=False,
+    **options,
+):
+    """Load a model and run it on EM. See DCVModel.detect for every option.
+
+    Parameters
+    ----------
+    em : array (z, y, x), path or URL
+    voxel_size_nm : (z, y, x) nm
+    dataset, domain, version : which released model (see load_model)
+    metrics : also measure every DCV section
+
+    Returns
+    -------
+    (probability uint8 array, Segmentation)
+
+    Example
+    -------
+    >>> prob, dcvs = dcvdetect.detect(em, voxel_size_nm=(45, 8, 8), dataset="banc")
+    >>> print(len(dcvs.table), "DCVs")
+    """
+    model = load_model(dataset=dataset, domain=domain, version=version, device=device, weights=weights)
+    return model.detect(em, voxel_size_nm=voxel_size_nm, metrics=metrics, **options)
+
+
+def measure(
+    em,
+    prob,
+    voxel_size_nm=None,
+    dataset="banc",
+    domain="soma",
+    version="latest",
+    preset="production",
+    threshold=None,
+):
+    """Per-section DCV metrics for EM and a probability map (see DCVModel.measure).
+
+    Only the model's registry entry is needed (threshold, grid), not its weights, so this
+    also measures probability maps made elsewhere (uint8, 8 nm grid).
+
+    Returns
+    -------
+    Table, one row per DCV section (README "Metrics").
+
+    Example
+    -------
+    >>> sections = dcvdetect.measure(em, prob, voxel_size_nm=(40, 8, 8), dataset="fafb")
+    """
+    from .postprocess import segment_volume
+
+    entry = select_model(dataset=dataset, domain=domain, version=version)
+    volume = open_volume(em, voxel_size_nm=voxel_size_nm, model=entry)
+    threshold = float(entry["threshold"]) if threshold is None else float(threshold)
+    em_4nm = None
+    if entry["dataset"] == "banc" and volume.mode == "decimate" and volume.k == 2:
+        em_4nm = volume.read_native
+    return segment_volume(
+        prob, threshold, volume.voxel_size_nm[0], preset=preset, em=volume, em_4nm=em_4nm
+    ).metrics

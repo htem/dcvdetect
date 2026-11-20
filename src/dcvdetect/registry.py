@@ -1,0 +1,214 @@
+"""registry.py -- the released models (models.json) and where their weights come from.
+
+models.json, shipped inside the package, has one entry per released model. A model is
+picked by dataset ("fafb" or "banc"), domain ("soma" or "cell") and version; "latest"
+means the newest release date among the entries whose role is "production" (cross-
+validation fold models are listed for the regression test but are never a default).
+
+Weights are found in this order, and the first that exists is used:
+  1. an explicit path given by the caller (weights=...);
+  2. $DCVDETECT_WEIGHTS/<filename>, a directory you fill yourself (offline machines);
+  3. ~/.cache/dcvdetect/<filename> (or $DCVDETECT_CACHE), filled by a previous download;
+  4. a download from the GitHub release named in the entry. The repository is private for
+     now, so the download authenticates with $GITHUB_TOKEN / $GH_TOKEN or `gh auth token`.
+Every file's sha256 is checked against the registry before it is used.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import urllib.request
+from importlib import resources
+from pathlib import Path
+
+from ._warnings import warn
+
+RELEASE_REPO = "htem/dcvdetect"
+
+
+def load_registry():
+    """The registry shipped with this version of dcvdetect.
+
+    Returns
+    -------
+    dict with "models": a list of entries (see README "Models and versions").
+
+    Example
+    -------
+    >>> [m["name"] for m in load_registry()["models"]]
+    ['dcv-fafb-v2', 'dcv-banc-v2', 'dcv-fafb-v2-cvf0']
+    """
+    text = resources.files("dcvdetect").joinpath("models.json").read_text()
+    return json.loads(text)
+
+
+def list_models(include_cv_folds=False):
+    """The released models, one dict (registry entry) each.
+
+    Parameters
+    ----------
+    include_cv_folds : also list the cross-validation fold models (for tests, never defaults)
+
+    Returns
+    -------
+    list of registry entries, by dataset and newest first.
+
+    Example
+    -------
+    >>> [(m["name"], m["version"]) for m in list_models()]
+    [('dcv-fafb-v2', '2.0.0'), ('dcv-banc-v2', '2.0.0')]
+    """
+    entries = load_registry()["models"]
+    if not include_cv_folds:
+        entries = [e for e in entries if e.get("role", "production") == "production"]
+    return sorted(entries, key=lambda e: (e["dataset"], e["release_date"]), reverse=True)
+
+
+def _version_key(version):
+    return tuple(int(part) for part in str(version).split("."))
+
+
+def select_model(dataset=None, domain="soma", version="latest", name=None):
+    """The registry entry for (dataset, domain, version), or for an exact name.
+
+    Parameters
+    ----------
+    dataset : 'banc' or 'fafb'
+    domain : 'soma' or 'cell'
+    version : 'latest' (the newest production model for that dataset and domain) or a version
+    name : an exact model name instead
+
+    Returns
+    -------
+    dict, the registry entry (no weights are loaded).
+
+    Example
+    -------
+    >>> select_model("fafb")["threshold"]
+    0.8
+    """
+    entries = load_registry()["models"]
+    if name is not None:
+        hits = [e for e in entries if e["name"] == name]
+        if not hits:
+            raise KeyError(f"no model named {name!r}; known: {[e['name'] for e in entries]}")
+        return hits[0]
+    if dataset not in ("fafb", "banc"):
+        raise ValueError(f"dataset must be 'fafb' or 'banc', not {dataset!r}")
+    if domain not in ("soma", "cell"):
+        raise ValueError(f"domain must be 'soma' or 'cell', not {domain!r}")
+    candidates = [
+        e
+        for e in entries
+        if e["dataset"] == dataset and domain in e["domains"] and e.get("role", "production") == "production"
+    ]
+    if not candidates:
+        raise KeyError(f"no released model for dataset={dataset} domain={domain}")
+    if version == "latest":
+        return max(candidates, key=lambda e: (e["release_date"], _version_key(e["version"])))
+    hits = [e for e in candidates if str(e["version"]) == str(version)]
+    if not hits:
+        raise KeyError(
+            f"no {dataset}/{domain} model with version {version}; "
+            f"available: {[e['version'] for e in candidates]}"
+        )
+    return hits[0]
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def cache_dir():
+    return Path(os.environ.get("DCVDETECT_CACHE", Path.home() / ".cache" / "dcvdetect"))
+
+
+def _github_token():
+    """A GitHub token from the environment or the gh CLI, or None."""
+    for key in ("GITHUB_TOKEN", "GH_TOKEN"):
+        if os.environ.get(key):
+            return os.environ[key]
+    try:
+        result = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, timeout=20)
+        return result.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _download_release_asset(entry, destination):
+    """Download one release asset to destination. Uses the GitHub API so private repos work."""
+    weights = entry["weights"]
+    repo, tag, filename = weights.get("repo", RELEASE_REPO), weights["release_tag"], weights["filename"]
+    token = _github_token()
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "dcvdetect"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    else:
+        warn(
+            "no GitHub token found ($GITHUB_TOKEN, $GH_TOKEN or `gh auth token`); trying an "
+            "anonymous download, which fails while the repository is private"
+        )
+    # find the asset id of this file in the release, then fetch it as a binary stream
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/releases/tags/{tag}", headers=headers
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        release = json.load(response)
+    assets = [a for a in release.get("assets", []) if a["name"] == filename]
+    if not assets:
+        raise FileNotFoundError(f"release {tag} of {repo} has no asset {filename}")
+    asset_headers = dict(headers, Accept="application/octet-stream")
+    request = urllib.request.Request(assets[0]["url"], headers=asset_headers)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as tmp:
+        with urllib.request.urlopen(request, timeout=600) as response:
+            shutil.copyfileobj(response, tmp)
+        tmp_path = Path(tmp.name)
+    tmp_path.replace(destination)
+
+
+def resolve_weights(entry, weights=None, download=True):
+    """Path to a verified weights file for a registry entry (see the module docstring)."""
+    expected = entry["weights"]["sha256"]
+    filename = entry["weights"]["filename"]
+    candidates = []
+    if weights is not None:
+        candidates.append(("explicit path", Path(weights)))
+    if os.environ.get("DCVDETECT_WEIGHTS"):
+        candidates.append(("$DCVDETECT_WEIGHTS", Path(os.environ["DCVDETECT_WEIGHTS"]) / filename))
+    cached = cache_dir() / filename
+    candidates.append(("cache", cached))
+
+    for label, path in candidates:
+        if not path.exists():
+            if label == "explicit path":
+                raise FileNotFoundError(f"weights file {path} does not exist")
+            continue
+        actual = sha256_file(path)
+        if actual == expected:
+            return path
+        message = (
+            f"{label} {path} has sha256 {actual[:12]}..., but the registry expects "
+            f"{expected[:12]}... for {entry['name']}"
+        )
+        if label == "explicit path":
+            # an explicit file is the user's choice (e.g. a fine-tuned model): use it, loudly
+            warn(message + "; using it anyway because you asked for this file")
+            return path
+        warn(message + "; ignoring it")
+
+    if not download:
+        raise FileNotFoundError(f"weights {filename} not found locally and download=False")
+    _download_release_asset(entry, cached)
+    actual = sha256_file(cached)
+    if actual != expected:
+        cached.unlink()
+        raise RuntimeError(f"downloaded {filename} has sha256 {actual}, expected {expected}")
+    return cached
