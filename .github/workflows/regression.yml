@@ -1,12 +1,12 @@
 name: regression
 
-# The real-data checks.
-# 1. KMD's published dcvsoma51 numbers (voxel P/R 0.9139 / 0.8129): the cutout (KMD's copy, with
-#    the 50 nm-filtered painting he scored against) and the weights are assets of the v0.1.0
-#    release, downloaded with the built-in GITHUB_TOKEN. Always runs.
-# 2. The BANC ground-truth example: needs the repository secret GCP_SA_KEY (a Google
-#    service-account key with read access to gs://brain-and-nerve-cord_exports/dcv/); skipped,
-#    with a notice, without it.
+# The real-data checks. They read the ground truth from gs://brain-and-nerve-cord_exports/dcv/
+# and need the repository secret GCP_SA_KEY (a Google service-account key with read access
+# there); without it the job says so and stops. The private release weights download with the
+# built-in GITHUB_TOKEN.
+# 1. tests/test_regression.py on dcvsoma51 (the bucket's FAFB copy holds KMD's 50 nm-filtered
+#    painting): his published numbers (voxel P/R 0.9139 / 0.8129) and the per-section metrics.
+# 2. The BANC ground-truth example.
 on:
   workflow_dispatch:
   schedule:
@@ -24,28 +24,30 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       UV_TORCH_BACKEND: cpu
     steps:
+      - name: Stop without the GCS key
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::GCP_SA_KEY is not set; the regression workflow needs it to read the ground truth. Nothing to run."
       - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
       - uses: astral-sh/setup-uv@v6
+        if: env.HAS_KEY == 'true'
         with:
           python-version: "3.12"
-      - name: Install
-        run: uv sync --all-extras
-      - name: Fetch the dcvsoma51 test cutout (release asset)
-        run: |
-          mkdir -p testdata
-          gh release download v0.1.0 --pattern dcvsoma51.zarr.tar --dir testdata
-          tar xf testdata/dcvsoma51.zarr.tar -C testdata
-      - name: Regression tests (KMD's published numbers)
-        env:
-          DCVDETECT_TEST_DATA: testdata
-        run: uv run pytest -m regression -v
-      - name: Note when the ground-truth example cannot run
-        if: env.HAS_KEY != 'true'
-        run: echo "::notice::GCP_SA_KEY is not set, so the BANC ground-truth example (GCS) is skipped."
       - uses: google-github-actions/auth@v2
         if: env.HAS_KEY == 'true'
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - name: Install
+        if: env.HAS_KEY == 'true'
+        run: uv sync --all-extras
+      - name: Fetch the dcvsoma51 cutout
+        if: env.HAS_KEY == 'true'
+        run: uv run python -c "import dcvdetect; dcvdetect.fetch_cutout('dcvsoma51', 'fafb', destination='testdata')"
+      - name: Regression tests
+        if: env.HAS_KEY == 'true'
+        env:
+          DCVDETECT_TEST_DATA: testdata
+        run: uv run pytest -m regression -v -rs
       - name: BANC ground-truth example
         if: env.HAS_KEY == 'true'
         run: uv run dcvdetect example banc --out-dir example_out

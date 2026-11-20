@@ -42,8 +42,8 @@ uv pip install "dcvdetect[cloud,tiff] @ git+https://github.com/htem/dcvdetect"  
 ```
 
 Extras: `cloud` (CloudVolume: precomputed volumes such as BossDB), `tiff` (TIFF stacks), `gcs`
-(our ground truth on Google Cloud Storage), `metrics` (shapely for exact `core_area`, pyarrow for
-Parquet, pandas), `all`. `pip install` works the same way. For development: `uv sync --all-extras`
+(our ground truth on Google Cloud Storage), `metrics` (pyarrow for Parquet output, pandas),
+`all`. `pip install` works the same way. For development: `uv sync --all-extras`
 and `uv run pytest` (see CONTRIBUTING.md).
 
 The model weights (8 MB each) download on first use from this repository's GitHub release, into
@@ -69,10 +69,14 @@ for name in ["voxel_precision", "voxel_recall", "object_precision", "object_reca
     print(f"{name}: {score[name][0]:.4f}")
 ```
 
-Output, run verbatim in a fresh `uv venv` (`uv pip install "dcvdetect[gcs] @ git+https://github.com/htem/dcvdetect"`):
+Output, run verbatim in a fresh `uv venv` after `uv pip install "dcvdetect[gcs] @ git+https://github.com/htem/dcvdetect"`
+(2026-11-19, CPU). These are the first cutout's numbers in the [example](#example-the-banc-model-on-banc-ground-truth) below:
 
 ```
-REPREX_OUTPUT
+voxel_precision: 0.7161
+voxel_recall: 0.7438
+object_precision: 0.7399
+object_recall: 0.9236
 ```
 
 On your own EM (a zarr array here; numpy, TIFF, N5 and CloudVolume work the same way):

@@ -1,7 +1,11 @@
 """Regression against KMD's published numbers. Needs data that is not in the repo:
 
-  DCVDETECT_TEST_DATA  a directory holding dcvsoma51.zarr (FAFB soma ground-truth cutout,
-                       from KMD's groundtruth/fafb/soma_gt_zarr/fafbsoma_relabel/)
+  DCVDETECT_TEST_DATA  a directory holding dcvsoma51.zarr (FAFB soma ground-truth cutout).
+                       The published-numbers test needs KMD's copy (groundtruth/fafb/
+                       soma_gt_zarr/fafbsoma_relabel/ on O2), whose volumes/dcv_annot is the
+                       50 nm-filtered painting he scored against (its .zattrs carry
+                       gt_min_diameter_px); the GCS copy holds the unfiltered painting, so
+                       with it that test skips and only the metrics test runs.
   weights              dcv-fafb-v2-cvf0 and dcv-fafb-v2, from the cache, $DCVDETECT_WEIGHTS
                        or the GitHub release (needs a GitHub token while the repo is private)
 
@@ -49,6 +53,10 @@ def _filtered_labels():
 
 def test_kmd_published_cutout_scores(cutout):
     """dcvsoma51 with fold-0 model: KMD's eval/results/cv_fafb/fafbcvf0_test_per_zarr.csv row."""
+    import zarr
+
+    if "gt_min_diameter_px" not in zarr.open(str(CUTOUT), mode="r").attrs:
+        pytest.skip("this dcvsoma51 copy has the unfiltered painting; KMD scored the 50 nm-filtered one")
     model = _model("dcv-fafb-v2-cvf0")
     prob = model.predict(cutout["em"], voxel_size_nm=(40, 8, 8))
     s = dcvdetect.evaluate(prob, cutout["labels_scored"], mask=cutout["mask"], thresholds=[0.8])

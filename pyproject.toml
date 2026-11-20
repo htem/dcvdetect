@@ -25,15 +25,16 @@ dependencies = [
     # KMD's vendored metrics call RegionProperties.major_axis_length, removed in scikit-image 2.0
     "scikit-image>=0.21,<2.0",
     "zarr>=2.16",
+    # exact polygon geometry for the metrics (core_area); without it KMD's code falls back to a raster
+    "shapely>=2",
 ]
 
 [project.optional-dependencies]
 cloud = ["cloud-volume>=8"]                 # CloudVolume / precomputed / BossDB sources
 tiff = ["tifffile>=2023.1"]                 # TIFF stacks
 gcs = ["gcsfs>=2023.1"]                     # the ground-truth cutouts on Google Cloud Storage
-# shapely makes core_area exact (without it a 1 nm raster is used, with a warning);
 # pyarrow writes Parquet; pandas for Table.to_pandas()
-metrics = ["shapely>=2", "pyarrow>=12", "pandas>=1.5"]
+metrics = ["pyarrow>=12", "pandas>=1.5"]
 all = ["dcvdetect[cloud,tiff,gcs,metrics]"]
 
 [project.scripts]
