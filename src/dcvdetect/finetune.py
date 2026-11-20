@@ -460,6 +460,7 @@ def _train(network, training_set, val_volumes, settings, device, verbose, log_ro
         _say(verbose, f"  [{round_label}] step 0 (start model): validation {metric} {best_score:.4f}")
         log_rows.append(dict(round=round_label, step=0, loss="", lr="", val_score=best_score, metric=metric))
     stale, stopped_early, started, running = 0, False, time.time(), []
+    validation_seconds = 0.0  # time spent validating, left out of the training-time column
     network.train()
     for step in range(1, iterations + 1):
         images, targets, weights = training_set.sample(rng, batch, crop)
@@ -498,9 +499,19 @@ def _train(network, training_set, val_volumes, settings, device, verbose, log_ro
                 f"  [{round_label}] step {step}/{iterations}  loss {np.mean(running):.4f}  "
                 f"lr {scheduler.get_last_lr()[0]:.2e}  {rate:.2f} steps/s",
             )
-        row = dict(round=round_label, step=step, loss=float(np.mean(running)), lr=scheduler.get_last_lr()[0])
+        row = dict(
+            round=round_label,
+            step=step,
+            loss=float(np.mean(running)),
+            lr=scheduler.get_last_lr()[0],
+            train_seconds=round(time.time() - started - validation_seconds, 2),
+        )
         if validate_now:
+            if device.type == "cuda":
+                torch.cuda.synchronize()
+            validation_started = time.time()
             score, metric, _ = _score(network, val_volumes, device, settings["predict_batch"])
+            validation_seconds += time.time() - validation_started
             row.update(val_score=score, metric=metric)
             better = score > best_score
             _say(
@@ -1032,6 +1043,10 @@ def finetune(
             seconds=round(time.time() - started, 1),
             seconds_training=round(sum(r["seconds"] for r in rounds), 1),
             device=str(device),
+            gpu=torch.cuda.get_device_name(device) if device.type == "cuda" else None,
+            gpu_peak_memory_gb=(
+                round(torch.cuda.max_memory_allocated(device) / 1e9, 2) if device.type == "cuda" else None
+            ),
             torch_version=torch.__version__,
             python=platform.python_version(),
             dcvdetect_version=dcvdetect.__version__,
@@ -1043,7 +1058,8 @@ def finetune(
     out_dir = Path(out_dir)
     (out_dir / "report.json").write_text(json.dumps(report, indent=2, default=_json_default) + "\n")
     with open(out_dir / "training_log.csv", "w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=["round", "step", "loss", "lr", "val_score", "metric"])
+        fields = ["round", "step", "loss", "lr", "train_seconds", "val_score", "metric"]
+        writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         for row in log_rows:
             writer.writerow(row)
