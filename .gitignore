@@ -16,3 +16,6 @@ coverage.xml
 *.n5/
 testdata/
 dcvdetect_example/
+
+# local agent notes
+CLAUDE.md
