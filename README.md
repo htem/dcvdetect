@@ -621,7 +621,9 @@ the region, so this is how an ignore label is given). Small vesicles are not seg
 so inside the neuron they are taught as background. The EM is already at 8 nm in xy, so nothing
 is resampled; dcvdetect never resamples z, so the 30 nm sections are used as they are (the BANC
 model warns that they are more than 25% thinner than its 45 nm). Everything else is dcvdetect's
-default: 2,000 steps, batch 16, learning rate 1e-3, a validation every 200 steps, seed 42.
+default at the time: 2,000 steps, batch 16, a validation every 200 steps, seed 42. The learning
+rate was 1e-3, the default before the sweep in "How the defaults were chosen" set 1e-4 for
+fine-tuning; the script pins `lr=1e-3` so it reproduces these numbers.
 
 **Results** (`docs/finetune_hydra_scores.csv`; run 2026-11-20 with this branch at `dad7a9e`, HMS O2). `start="auto"` chose the BANC model (zero-shot
 voxel AP on the training rows 0.127, against 0.099 for FAFB), so its run is the BANC run. Both

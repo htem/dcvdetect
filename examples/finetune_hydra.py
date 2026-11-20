@@ -279,6 +279,9 @@ def main():
             out_dir=out / "model",
             iterations=args.iterations,
             val_every=args.val_every,
+            # The README numbers were made at lr 1e-3, the default before the
+            # learning-curve sweep set 1e-4; pinned so this script reproduces them.
+            lr=1e-3,
             device=args.device,
         )
         timing = dict(wall_seconds=round(time.time() - began, 1), **_training_record(out / "model"))
