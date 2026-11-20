@@ -33,6 +33,7 @@ What happens, in order (README "Fine-tuning on your own data" has the reasons):
      on the validation volumes) and training_log.csv.
 """
 
+import contextlib
 import copy
 import csv
 import json
@@ -444,10 +445,12 @@ def _train(network, training_set, val_volumes, settings, device, verbose, log_ro
         optimizer, T_max=iterations, eta_min=kmd_train.LR_MIN
     )
     use_amp = device.type == "cuda" and settings["amp"]
-    if hasattr(torch, "amp") and hasattr(torch.amp, "GradScaler"):
-        scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
-    else:  # torch < 2.3
-        scaler = torch.cuda.amp.GradScaler(enabled=use_amp)
+    scaler = None  # mixed precision only on CUDA; elsewhere plain fp32 steps (no autocast, no scaler)
+    if use_amp:
+        if hasattr(torch, "amp") and hasattr(torch.amp, "GradScaler"):
+            scaler = torch.amp.GradScaler("cuda")
+        else:  # torch < 2.3
+            scaler = torch.cuda.amp.GradScaler()
     crop, loss_px, batch = settings["crop_px"], settings["loss_px"], settings["batch_size"]
 
     best_state, best_score, best_step, metric = None, -math.inf, None, None
@@ -465,17 +468,26 @@ def _train(network, training_set, val_volumes, settings, device, verbose, log_ro
         weights = torch.from_numpy(weights).to(device).float()
         images, targets, weights = _augment(images, targets, weights, generator)
         optimizer.zero_grad(set_to_none=True)
-        with torch.autocast(device_type=device.type, dtype=torch.float16, enabled=use_amp):
+        precision = (
+            torch.autocast(device_type="cuda", dtype=torch.float16) if use_amp else contextlib.nullcontext()
+        )
+        with precision:
             out = kmd_train.centre_crop(network(images), loss_px)[:, :1]
             loss, _, _ = kmd_train.loss_fn(
                 out.float(), kmd_train.centre_crop(targets, loss_px), kmd_train.centre_crop(weights, loss_px)
             )
-        scaler.scale(loss).backward()
-        if kmd_train.GRAD_CLIP:
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(network.parameters(), kmd_train.GRAD_CLIP)
-        scaler.step(optimizer)
-        scaler.update()
+        if scaler is not None:
+            scaler.scale(loss).backward()
+            if kmd_train.GRAD_CLIP:
+                scaler.unscale_(optimizer)  # clip the true gradients, not the scaled ones
+                torch.nn.utils.clip_grad_norm_(network.parameters(), kmd_train.GRAD_CLIP)
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            loss.backward()
+            if kmd_train.GRAD_CLIP:
+                torch.nn.utils.clip_grad_norm_(network.parameters(), kmd_train.GRAD_CLIP)
+            optimizer.step()
         scheduler.step()
         running.append(float(loss.detach()))
         validate_now = val_volumes and (step % settings["val_every"] == 0 or step == iterations)

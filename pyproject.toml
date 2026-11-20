@@ -71,6 +71,8 @@ filterwarnings = [
     # third-party noise, not ours
     "ignore::DeprecationWarning:google.*",
     "ignore::DeprecationWarning:cloudvolume.*",
+    # torch on GitHub's macOS runners (a virtual GPU without Metal 2), not ours
+    "ignore:Skipping device Apple Paravirtual device:UserWarning",
 ]
 
 [tool.coverage.run]
