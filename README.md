@@ -11,7 +11,7 @@ the FAFB and BANC connectomes, with exactly the inference, instance segmentation
 metrics used for the published DCV tables. You can run it on our ground truth, on the public
 connectome EM, or on your own data.
 
-Authors: **Alexander Shakeel Bates** and **Kevin Delgado**. Licence: to be decided (ASB/KMD);
+Authors: **Kevin Delgado** and **Alexander Shakeel Bates**. Licence: to be decided (ASB/KMD);
 until then no licence is granted and the repository is private.
 
 The logo is FAFB EM around one DCV that the FAFB model detects (outlined at the 0.8 threshold):
@@ -469,10 +469,10 @@ marks.
 
 ## Cite
 
-- **The paper:** TODO, the DCV paper (Bates, Delgado et al.), preprint and journal reference when public.
+- **The paper:** TODO, the DCV paper (author list as published), preprint and journal reference when public.
 - **The data:** Dense core vesicle detections and ground truth, Harvard Dataverse,
   [doi:10.7910/DVN/AJTJKJ](https://doi.org/10.7910/DVN/AJTJKJ) (draft until published).
-- **The software:** Bates AS, Delgado K. dcvdetect, version 0.1.0 (2026),
+- **The software:** Delgado K, Bates AS. dcvdetect, version 0.1.0 (2026),
   https://github.com/htem/dcvdetect. `CITATION.cff` has the machine-readable form.
 
 Please also cite the connectome you work with (below).

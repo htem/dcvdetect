@@ -9,8 +9,8 @@ description = "Detect and measure dense core vesicles (DCVs) in fly electron mic
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [
-    { name = "Alexander Shakeel Bates" },
     { name = "Kevin Delgado" },
+    { name = "Alexander Shakeel Bates" },
 ]
 # Licence: to be decided by ASB and KMD. No licence is granted until then.
 classifiers = [

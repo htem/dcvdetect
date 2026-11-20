@@ -6,18 +6,18 @@ version: 0.1.0
 date-released: 2026-11-19
 repository-code: "https://github.com/htem/dcvdetect"
 authors:
-  - given-names: Alexander Shakeel
-    family-names: Bates
   - given-names: Kevin
     family-names: Delgado
+  - given-names: Alexander Shakeel
+    family-names: Bates
 preferred-citation:
   type: article
   title: "TODO: the DCV paper (preprint and journal reference when published)"
   authors:
-    - given-names: Alexander Shakeel
-      family-names: Bates
     - given-names: Kevin
       family-names: Delgado
+    - given-names: Alexander Shakeel
+      family-names: Bates
   notes: "Placeholder until the paper is public; the full author list goes here."
 references:
   - type: dataset
