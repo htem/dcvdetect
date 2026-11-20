@@ -17,5 +17,8 @@ a new model is a minor version of the package.
   warnings; inversion; ROI and mask; chunked, resumable prediction on CPU or GPU; cell
   assignment from a segmentation; provenance in every output.
 - CLI `dcvdetect` with `models`, `check`, `preview`, `detect`, `evaluate`, `example`.
+- VesiclePy (Adhinarta et al.; MIT) as an optional third-party model: `load_model(model="vesiclepy")`,
+  `dcvdetect detect --model vesiclepy [--dense-core-only]`; its network, watershed and dense-core
+  classifier re-implemented without PyTorch Connectomics; licences in `LICENSES/`.
 - Regression tests reproducing KMD's published numbers (FAFB dcvsoma51, fold 0: voxel P/R
   0.9139 / 0.8129) and his per-section metrics.

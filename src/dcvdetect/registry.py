@@ -45,12 +45,13 @@ def load_registry():
     return json.loads(text)
 
 
-def list_models(include_cv_folds=False):
+def list_models(include_cv_folds=False, include_third_party=False):
     """The released models, one dict (registry entry) each.
 
     Parameters
     ----------
     include_cv_folds : also list the cross-validation fold models (for tests, never defaults)
+    include_third_party : also list third-party models (VesiclePy), never defaults
 
     Returns
     -------
@@ -62,8 +63,12 @@ def list_models(include_cv_folds=False):
     [('dcv-fafb-v2', '2.0.0'), ('dcv-banc-v2', '2.0.0')]
     """
     entries = load_registry()["models"]
-    if not include_cv_folds:
-        entries = [e for e in entries if e.get("role", "production") == "production"]
+    keep = (
+        {"production"}
+        | ({"cross_validation_fold"} if include_cv_folds else set())
+        | ({"third_party"} if include_third_party else set())
+    )
+    entries = [e for e in entries if e.get("role", "production") in keep]
     return sorted(entries, key=lambda e: (e["dataset"], e["release_date"]), reverse=True)
 
 

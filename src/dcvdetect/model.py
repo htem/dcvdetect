@@ -493,7 +493,14 @@ class DCVModel:
 
 
 def load_model(
-    dataset="banc", domain="soma", version="latest", name=None, weights=None, device=None, download=True
+    dataset="banc",
+    domain="soma",
+    version="latest",
+    name=None,
+    weights=None,
+    device=None,
+    download=True,
+    model=None,
 ):
     """Load a released DCV detector.
 
@@ -508,6 +515,10 @@ def load_model(
         is checked against the registry; a mismatch warns, e.g. for a fine-tuned model).
     device : 'cuda', 'cpu', 'mps'...; default CUDA if available, else CPU.
     download : allow downloading the weights from the GitHub release.
+    model : None (our DCV detectors, the default) or "vesiclepy" for the third-party
+        VesiclePy model (MIT; see README "Third-party models"), returned as a
+        VesiclePyDetector whose detect() takes dense_core_only=True to keep only vesicles its
+        classifier calls dense-cored.
 
     Returns
     -------
@@ -519,6 +530,12 @@ def load_model(
     >>> model.entry["metrics"]["cross_validation"]["voxel_precision"]
     0.8911
     """
+    if model not in (None, "dcv", "vesiclepy"):
+        raise ValueError(f"model must be None (our detectors) or 'vesiclepy', not {model!r}")
+    if model == "vesiclepy":
+        from .third_party import load_vesiclepy_detector
+
+        return load_vesiclepy_detector(device=device or default_device(), weights=weights, download=download)
     entry = select_model(dataset=dataset, domain=domain, version=version, name=name)
     device = device or default_device()
     path = resolve_weights(entry, weights=weights, download=download)

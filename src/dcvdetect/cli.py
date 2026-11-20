@@ -15,6 +15,8 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
+
 
 def _add_model_options(p):
     p.add_argument(
@@ -123,6 +125,17 @@ def parse_args(argv=None):
         "--segmentation", default=None, help="cell-id volume like the EM: assign each DCV to a cell"
     )
     p.add_argument("--metrics", action="store_true", help="measure every DCV section")
+    p.add_argument(
+        "--model",
+        choices=["dcv", "vesiclepy"],
+        default="dcv",
+        help="'dcv' (our detectors, default) or the third-party 'vesiclepy' (MIT; see README)",
+    )
+    p.add_argument(
+        "--dense-core-only",
+        action="store_true",
+        help="with --model vesiclepy: keep only vesicles its classifier calls dense-cored",
+    )
     _add_parameter_flags(p, ("open", "predict", "segment"))
     p.add_argument("--overlays", type=int, default=4, help="spot-check PNGs to write (0: none)")
     p.add_argument("--table-format", choices=["csv", "parquet"], default="csv")
@@ -224,9 +237,43 @@ def _zarr_array(path, shape, dtype, resume):
     )
 
 
+def cmd_detect_vesiclepy(args):
+    """dcvdetect detect --model vesiclepy: VesiclePy through our inputs and outputs."""
+    import dcvdetect
+
+    detector = dcvdetect.load_model(model="vesiclepy", device=args.device)
+    print(detector, file=sys.stderr)
+    output = Path(args.output)
+    output.mkdir(parents=True, exist_ok=True)
+    roi = tuple(args.roi) if args.roi else None
+    _, result = detector.detect(
+        args.input,
+        voxel_size_nm=args.voxel_size,
+        roi=roi,
+        dense_core_only=args.dense_core_only,
+        **{k: v for k, v in _parameter_values(args, "open").items() if k in ("invert", "resample")},
+    )
+    labels = _zarr_array(output / "labels", result.labels.shape, "uint32", False)
+    labels[:] = result.labels.astype(np.uint32)
+    provenance = dict(
+        result.provenance,
+        input=str(args.input),
+        command=" ".join(sys.argv),
+        dcvdetect_version=dcvdetect.__version__,
+        n_vesicles=len(result.table),
+    )
+    (output / "dcvdetect.json").write_text(json.dumps(provenance, indent=2, default=str) + "\n")
+    result.table.to_csv(output / "dcvs.csv")
+    print(f"{len(result.table)} vesicles; outputs in {output}")
+
+
 def cmd_detect(args):
     import dcvdetect
 
+    if args.model == "vesiclepy":
+        return cmd_detect_vesiclepy(args)
+    if args.dense_core_only:
+        raise SystemExit("--dense-core-only applies to --model vesiclepy only")
     model = _load_model(args)
     print(model, file=sys.stderr)
     roi = tuple(args.roi) if args.roi else None

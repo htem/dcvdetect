@@ -523,6 +523,83 @@
         "vendored_from_commit": "a281e172315742c051db24892d3287cce059ec2b",
         "source_fingerprint": "448c52f4e497969c9d055a5666016c4f05e3c5c36a3e5aaa901ca3e2408b95b9"
       }
+    },
+    {
+      "role": "third_party",
+      "dataset": "hydra",
+      "domains": [
+        "soma",
+        "cell"
+      ],
+      "version": "d5d65fa",
+      "release_date": "2025-07-31",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2024 Pytorch Connectomics",
+      "license_files": [
+        "LICENSES/VesiclePy-MIT.txt",
+        "LICENSES/pytorch_connectomics-MIT.txt"
+      ],
+      "source_url": "https://github.com/PytorchConnectomics/VesiclePy",
+      "source_commit": "d5d65fa104a4e3e7496606bdd455b8539b274bbf",
+      "citation": "Adhinarta et al., VesiclePy, PLoS Computational Biology (doi:10.1371/journal.pcbi.1013499); preprint bioRxiv doi:10.1101/2025.09.08.674799",
+      "training_data": "High-pressure-frozen serial EM of Hydra vulgaris (VesiclePy ves_seg/configs/03_base.yaml; 30 x 8 x 8 nm per its data file names); not fly",
+      "voxel_size_nm": [
+        30.0,
+        8.0,
+        8.0
+      ],
+      "threshold": null,
+      "third_party_note": "Third-party model, vendored in dcvdetect/models/vesiclepy.py (no PyTorch Connectomics). Not a default. Zero-shot on fly EM it under-detects DCVs (see README).",
+      "name": "vesiclepy",
+      "description": "VesiclePy ves_seg: 3D residual U-Net (unet_3d, residual_se) + bcd_watershed; segments all large vesicles",
+      "original_path": "ves_seg/outputs/checkpoint_1000000.pth.tar",
+      "weights": {
+        "repo": "htem/dcvdetect",
+        "release_tag": "v0.1.0",
+        "filename": "vesiclepy-seg.pth.tar",
+        "url": "https://github.com/htem/dcvdetect/releases/download/v0.1.0/vesiclepy-seg.pth.tar",
+        "sha256": "651e41cf70b5ba5da8725f64915f6884072582e5897c0708771ae1cebc2f11dc",
+        "size_bytes": 13349497
+      }
+    },
+    {
+      "role": "third_party",
+      "dataset": "hydra",
+      "domains": [
+        "soma",
+        "cell"
+      ],
+      "version": "d5d65fa",
+      "release_date": "2025-07-31",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2024 Pytorch Connectomics",
+      "license_files": [
+        "LICENSES/VesiclePy-MIT.txt",
+        "LICENSES/pytorch_connectomics-MIT.txt"
+      ],
+      "source_url": "https://github.com/PytorchConnectomics/VesiclePy",
+      "source_commit": "d5d65fa104a4e3e7496606bdd455b8539b274bbf",
+      "citation": "Adhinarta et al., VesiclePy, PLoS Computational Biology (doi:10.1371/journal.pcbi.1013499); preprint bioRxiv doi:10.1101/2025.09.08.674799",
+      "training_data": "High-pressure-frozen serial EM of Hydra vulgaris (VesiclePy ves_seg/configs/03_base.yaml; 30 x 8 x 8 nm per its data file names); not fly",
+      "voxel_size_nm": [
+        30.0,
+        8.0,
+        8.0
+      ],
+      "threshold": null,
+      "third_party_note": "Third-party model, vendored in dcvdetect/models/vesiclepy.py (no PyTorch Connectomics). Not a default. Zero-shot on fly EM it under-detects DCVs (see README).",
+      "name": "vesiclepy-cls",
+      "description": "VesiclePy ves_cls: 3D CNN (StandardNet) classifying each vesicle as clear (CV), dense-core (DV) or dense-core with halo (DVH); the dense-core filter",
+      "original_path": "ves_cls/model_checkpoint_balanced_multi.pth",
+      "weights": {
+        "repo": "htem/dcvdetect",
+        "release_tag": "v0.1.0",
+        "filename": "vesiclepy-cls.pth",
+        "url": "https://github.com/htem/dcvdetect/releases/download/v0.1.0/vesiclepy-cls.pth",
+        "sha256": "836919320067cd8f45b048bd7bb6a8bf9ec10dd71896c6fe927ec3a8e4bdbccc",
+        "size_bytes": 16397578
+      }
     }
-  ]
+  ],
+  "future": "Fly-adapted VesiclePy weights from the fine-tuning comparison may be added as vesiclepy-ft-fafb and vesiclepy-ft-banc (role third_party), under the same MIT notice."
 }

@@ -21,8 +21,19 @@ def test_fold_models_are_never_defaults():
     assert any(m["role"] != "production" for m in dcvdetect.list_models(include_cv_folds=True))
 
 
+def test_third_party_entries_carry_licence_and_citation():
+    third = [m for m in dcvdetect.load_registry()["models"] if m["role"] == "third_party"]
+    assert {m["name"] for m in third} == {"vesiclepy", "vesiclepy-cls"}
+    for entry in third:
+        assert entry["license"] == "MIT" and "10.1371/journal.pcbi.1013499" in entry["citation"]
+        assert entry["source_url"].startswith("https://github.com/") and len(entry["weights"]["sha256"]) == 64
+    assert all(m["role"] != "third_party" for m in dcvdetect.list_models())
+
+
 def test_entries_are_complete():
     for entry in dcvdetect.load_registry()["models"]:
+        if entry["role"] == "third_party":
+            continue
         for key in (
             "name",
             "dataset",

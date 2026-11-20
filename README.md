@@ -23,7 +23,7 @@ made by `tools/make_logo.py`.
 [Walkthrough: your own data (BANC EM from BossDB)](#walkthrough-your-own-data-banc-em-from-bossdb) ·
 [Choosing a model](#choosing-a-model) · [Own data](#own-data-what-to-check) ·
 [Outputs](#outputs) · [Metrics](#metrics) · [Tuning](#tuning) · [Parameters](#parameters) ·
-[Models and versions](#models-and-versions) · [What counts as a DCV](#what-counts-as-a-dcv) ·
+[Third-party models](#third-party-models) · [Models and versions](#models-and-versions) · [What counts as a DCV](#what-counts-as-a-dcv) ·
 [Making more ground truth](#making-more-ground-truth) · [Cite](#cite) ·
 [Acknowledgements](#acknowledgements)
 
@@ -381,6 +381,45 @@ table lists them all. Change them only for a reason you can see:
 Defaults come from each model's registry entry where models could differ; the four model columns are the models `load_model(dataset, domain)` picks today.
 <!-- parameters:end -->
 
+## Third-party models
+
+dcvdetect can also run **VesiclePy** (Adhinarta et al., *PLoS Computational Biology*,
+[doi:10.1371/journal.pcbi.1013499](https://doi.org/10.1371/journal.pcbi.1013499); preprint
+[doi:10.1101/2025.09.08.674799](https://doi.org/10.1101/2025.09.08.674799)), so the two can be
+compared on the same data with the same outputs. It is **not** a default and not one of our models.
+
+- **What it is.** `ves_seg`, a 3D residual U-Net (PyTorch Connectomics `unet_3d`, `residual_se`
+  blocks, 9 x 65 x 65 input, foreground / contour / distance outputs) plus a seeded watershed
+  (`bcd_watershed`), segments all large vesicles, clear and dense-core; `ves_cls`, a small 3D CNN,
+  calls each one clear (CV), dense-core (DV) or dense-core with halo (DVH).
+- **Training data.** High-pressure-frozen serial EM of *Hydra vulgaris*, 30 x 8 x 8 nm (VesiclePy
+  `ves_seg/configs/03_base.yaml` and its data file names; the paper gives no voxel size). Not fly.
+- **How it is packaged.** Only what inference needs is re-implemented in
+  `src/dcvdetect/models/vesiclepy.py` (no PyTorch Connectomics, no OpenCV), from VesiclePy
+  d5d65fa and PyTorch Connectomics 8f242a5a, both MIT: the copyright notice is at the top of that
+  module and the licence texts are in `LICENSES/`. The released checkpoints
+  (`ves_seg/outputs/checkpoint_1000000.pth.tar`, `ves_cls/model_checkpoint_balanced_multi.pth`)
+  are assets of our release, sha256-checked, with their licence, citation and source in the
+  registry (`vesiclepy`, `vesiclepy-cls`).
+- **Use.** `dcvdetect.load_model(model="vesiclepy").detect(em, voxel_size_nm=..., dense_core_only=True)`,
+  or `dcvdetect detect EM --model vesiclepy --dense-core-only --output run.zarr`. The output table
+  has the same columns as ours (no per-section metrics). Slow on CPU: 13-20 minutes for an
+  8 x 906 x 906 cutout on a laptop (4 x/y-flip variants per window at stride 4 x 32 x 32, as
+  VesiclePy runs).
+- **Same results as the original.** On FAFB soma cutout dcvsoma51 (the 6 painted sections plus one
+  section each side, 40 x 8 x 8 nm), dcvdetect reproduces the original VesiclePy + PyTorch
+  Connectomics run (O2 job 60176615, GPU) exactly: 488 vesicles after the 128-voxel size filter,
+  420 called dense-core, and the same voxel counts against the painted ground truth
+  (`tests/test_vesiclepy.py`, run on CPU). The network maps differ from the GPU run by at most 1
+  grey level, in under 0.002% of voxels.
+- **How it does on fly EM, zero-shot.** It under-detects DCVs. On dcvsoma51 its dense-core
+  vesicles cover 35% of the painted DCV voxels in the scored region (voxel recall 0.35, precision
+  0.65; 50 nm floor, `cell_seg` minus a 64 px border), against 0.81 / 0.91 for our FAFB fold-0
+  model on the same cutout. These are single-cutout numbers; the full comparison (both datasets,
+  zero-shot and fine-tuned) will be in the dcv-gt repository, branch `vesiclepy`.
+- **Later.** Fly-adapted VesiclePy weights from that comparison may be added as
+  `vesiclepy-ft-fafb` / `vesiclepy-ft-banc`, under the same MIT notice.
+
 ## Models and versions
 
 | model | trained on | threshold | CV voxel P / R | CV object P / R | held-out soma (test) voxel P / R |
@@ -498,4 +537,5 @@ Emily Ye helped with additional annotation. TODO (ASB): full names for the initi
 
 **Data and ideas.** FAFB (Zheng et al. 2018, Cell) and FlyWire (Dorkenwald et al. 2024, Nature);
 BANC (Bates et al. 2026, Nature; BANC EM on BossDB); the painted ground truth in htem/dcv-gt.
-We are comparing dcvdetect with VesiclePy (2025); nothing from VesiclePy is used here.
+VesiclePy (Adhinarta et al., PytorchConnectomics, MIT) is included as an optional third-party
+model (see [Third-party models](#third-party-models)); our detectors use nothing from it.
