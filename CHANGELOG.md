@@ -28,7 +28,14 @@ a new model is a minor version of the package.
   `"banc"` / a list of cutouts, `replay_fraction=0.25`; fetched from GCS, never validated on, and
   recorded in the model JSON; a loud warning and no replay when GCS is unavailable.
 - `training_log.csv` records training seconds; the model JSON records the GPU and its peak memory.
-- `tools/finetune_sweep.py`: the learning-curve sweep that sets the fine-tuning defaults.
+- `tools/finetune_sweep.py`: the learning-curve sweep that sets the fine-tuning defaults; its
+  tables and figure in `docs/benchmarks/`.
+
+### Changed
+- Fine-tuning defaults from the measured sweep (README "How the defaults were chosen"): learning
+  rate 1e-4 (was KMD's 1e-3, which collapsed on 1-2 training cutouts; from scratch keeps 1e-3),
+  early stopping after 6 validations without improvement (was 5); 2,000 steps with a validation
+  every 200 confirmed (were guesses).
 - HDF5 input (`file.h5/dataset`, extra `hdf5`).
 - MIT licence.
 

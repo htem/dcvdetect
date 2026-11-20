@@ -578,9 +578,10 @@ DCV, at the centre of its largest section, inside the soma mask; `lr=1e-4`) took
 point-matching object F1 from 0.49 to 0.80, and scored voxel AP 0.78 against the painted DCVs of
 the validation cutout, against 0.77 for the painted run at the same learning rate.
 
-This is one cutout of training data and a few minutes of CPU: it shows the machinery, not what a
-proper fine-tune reaches. With 10-20 cutouts and a GPU, use the defaults (2,000 steps, early
-stopping).
+This is one cutout of training data and a few minutes of CPU, at `lr=1e-3` (the default before
+the sweep below): it shows the machinery, not what a proper fine-tune reaches. With a GPU, use the
+defaults (2,000 steps, learning rate 1e-4, early stopping); see
+[How the defaults were chosen](#how-the-defaults-were-chosen).
 
 ### Example: fine-tuning on Hydra (VesiclePy data)
 
@@ -825,13 +826,13 @@ Fine-tuning options (generated from `dcvdetect.parameters.FINETUNE_PARAMETERS`):
 <!-- finetune-parameters:start -->
 | Python / CLI | default | unit | what it changes | when to change it | default from |
 |---|---|---|---|---|---|
-| `iterations` / `--iterations` | 2000 (fine-tune); 24000 (from scratch) | gradient steps | Training length; early stopping usually ends a fine-tune sooner. | More for large or very different data. | from scratch: dcv-segmentation train/train_v2.py:161 MAX_STEPS; fine-tune: dcvdetect |
-| `val_every` / `--val-every` | 200 (fine-tune); 1200 (from scratch) | steps | Steps between validations (checkpoint choice, early stopping). | Validation is slow on CPU (raise it) or the run is short (lower it). | from scratch: dcv-segmentation train/train_v2.py:179 VAL_EVERY_STEPS; fine-tune: dcvdetect |
-| `early_stopping` / `--early-stopping` | 5 | validations | Stop after this many validations without a better score; 0 never stops early. | Noisy validation (raise it). | dcvdetect (KMD trains a fixed length and keeps the best checkpoint) |
+| `iterations` / `--iterations` | 2000 (fine-tune); 24000 (from scratch) | gradient steps | Training length (cosine schedule over it); the best checkpoint is kept. | Validation still rising at the end (more). | from scratch: dcv-segmentation train/train_v2.py:161 MAX_STEPS; fine-tune: measured, docs/benchmarks/finetune_sweep.csv |
+| `val_every` / `--val-every` | 200 (fine-tune); 1200 (from scratch) | steps | Steps between validations (checkpoint choice, early stopping). | Validation is slow on CPU (raise it) or the run is short (lower it). | from scratch: dcv-segmentation train/train_v2.py:179 VAL_EVERY_STEPS; fine-tune: 10 validations in the default length |
+| `early_stopping` / `--early-stopping` | 6 | validations | Stop after this many validations without a better score; 0 never stops early. | Noisy validation (raise it). | measured: never stopped a sweep run short of its best by more than 0.005 AP (docs/benchmarks/finetune_sweep.csv) |
 | `threshold` / `--threshold` | retune | retune / keep / size / 0-1 | The new model's threshold. retune: best object F1 on the validation volumes (may fall well below 0.8, which makes DCVs larger); keep: the start model's; size: median predicted DCV diameter closest to the painted one (needs painted validation); a number sets it. | You measure DCV sizes (size or keep), or you count DCVs (retune). | retune: dcvdetect (suggest_threshold); size: KMD's rule for the released 0.8, dcv-segmentation eval/scripts/evaluate_model.py:811-818, eval/README.md:35-36 |
 | `replay` / `--replay` | off | fafb / banc / cutout names | Mix our painted soma cutouts into training (fafb / banc: 8 cutouts of that dataset; or comma-separated names). From GCS (dcvdetect[gcs] and credentials); never validated on. | The fine-tuned model must keep working on our data too, or your annotation is very small. | dcvdetect |
 | `replay_fraction` / `--replay-fraction` | 0.25 | share of each batch | With replay: the share of training crops drawn from our cutouts. | Your data drifts too far from ours (raise) or barely improves (lower). | dcvdetect |
-| `lr` / `--lr` | 1e-3 | learning rate | AdamW learning rate at the start of the cosine schedule (down to 1e-5). | The validation score falls from step 0 (lower it) or barely moves (raise it). | dcv-segmentation train/train_v2.py:151 LR (for fine-tuning: README worked example, 1e-3 beat 1e-4) |
+| `lr` / `--lr` | 1e-4 (fine-tune); 1e-3 (from scratch) | learning rate | AdamW learning rate at the start of the cosine schedule (down to 1e-5). | The validation score falls from step 0 (lower it) or barely moves (raise it). | from scratch: dcv-segmentation train/train_v2.py:151 LR; fine-tune: measured (1e-3 collapsed on 1-2 cutouts) |
 | `batch_size` / `--batch-size` | 16 (GPU); 4 (CPU) | crops per step | Crops per gradient step. Memory and speed; small batches are noisier. | Out of GPU memory (lower). | GPU: dcv-segmentation train/train_v2.py:148 BATCH_SIZE; CPU: dcvdetect |
 | `seed` / `--seed` | 42 |  | Random seed for the split, crops and augmentation. | To check a result is not luck (try several). | dcv-segmentation train/train_v2.py:204 SEED |
 | `val_fraction` / `--val-fraction` | 0.2 | share of volumes | Whole volumes held out for validation when none are given (at least one). | Few volumes: give the validation volumes yourself. | dcvdetect |
@@ -843,14 +844,60 @@ Fine-tuning options (generated from `dcvdetect.parameters.FINETUNE_PARAMETERS`):
 | `num_workers` / `--num-workers` | torch's choice | CPU threads | Threads torch may use on CPU. | Sharing a machine. | dcvdetect |
 <!-- finetune-parameters:end -->
 
-**dcvdetect's own choices** (KMD trains from scratch, so his recipe does not set them): 2,000
-steps with a validation every 200 and early stopping after 5 validations without improvement,
-because selection keeps the best checkpoint anyway; batch 4 on CPU; the step-0 baseline in
-checkpoint selection; object-F1 selection for clicks (they have no voxel truth); the cosine
-schedule stepped per step rather than per epoch (the same shape, over a run counted in steps).
-The learning rate stays KMD's 1e-3: in the worked example above it beat 1e-4 (validation voxel AP
-0.805 against 0.774 after 300 steps; one cutout, one seed). Each is a parameter; they are starting
-points, not measured optima.
+**dcvdetect's own choices** (KMD trains from scratch, so his recipe does not set them): the
+training length, validation interval, early stopping and learning rate for fine-tuning, measured
+below; batch 4 on CPU; the step-0 baseline in checkpoint selection; object-F1 selection for
+clicks (they have no voxel truth); the cosine schedule stepped per step rather than per epoch
+(the same shape, over a run counted in steps). Each is a parameter.
+
+### How the defaults were chosen
+
+A learning-curve sweep on one cluster GPU (Quadro RTX 6000; `tools/finetune_sweep.py`; tables and
+figure in [`docs/benchmarks/`](docs/benchmarks/)). Two scenarios in which the start model has never
+seen the target EM: the released FAFB model fine-tuned on painted BANC soma cutouts, and the BANC
+model on FAFB ones. In each, n = 1, 2, 5 or 10 training cutouts, and 3 seeds (the seed draws the
+training cutouts, nested, and seeds training). Validation is 4 fixed cutouts of the target dataset,
+never trained on. Every run went 6,000 steps (batch 16), validated every 50 steps (voxel AP, as
+checkpoints are selected) and never stopped early, at two learning rates: KMD's 1e-3 and 1e-4.
+
+![learning curves](docs/benchmarks/finetune_learning_curves.png)
+
+What the curves show (`finetune_sweep.csv`, one row per learning rate, scenario and n):
+
+- **KMD's 1e-3 is too high for fine-tuning on little data.** With 1-2 training cutouts the
+  validation AP rose for 50-600 steps and then fell, on FAFB EM to a median of 0.09 (one cutout)
+  and 0.45 (two) by 6,000 steps. Checkpoint selection keeps the early peak, but only if a
+  validation lands on it. At 1e-4 no run collapsed. With 5-10 cutouts the two rates reach the same
+  AP within 0.02 (1e-3 slightly higher on FAFB); with 1-2 cutouts 1e-4 is as good or better (BANC,
+  one cutout: plateau 0.90 against 0.79). Default: **`lr=1e-4`** (from scratch keeps 1e-3).
+- **Length.** At 1e-4, BANC targets reach AP 0.90-0.92 within 50 steps for every n; FAFB targets
+  climb more slowly, and the slowest median curve (two cutouts) reaches 98% of its plateau at step
+  1,800. Default: **2,000 steps**.
+- **Validation interval.** 10 validations within those 2,000 steps: **every 200 steps**.
+- **Early stopping.** Replaying every long run as a 2,000-step run validated every 200 steps,
+  patience 6 would never have stopped a run before it came within 0.005 AP of its best; 5 would
+  have. Default: **6 validations**.
+
+The defaults were then run as such (2,000 steps, cosine schedule over 2,000, validation every 200,
+patience 6, lr 1e-4; all 24 scenario, n and seed combinations; `finetune_sweep_confirm.csv`). Seven
+runs stopped early (at 1,400-1,600 steps). The best validation AP was a median 0.016 below the best
+of the 6,000-step run with the same data (15 of 24 within 0.02); the long run's best is the maximum
+of 120 noisy validations, so part of that gap is the long run's luck. The two largest gaps (0.08)
+are a BANC run whose AP peaked at step 50, between validations, and a FAFB run still climbing at
+step 2,000. Pass `val_every=50` or `iterations=4000` if validation is cheap for you.
+
+**Threshold after fine-tuning**, from the same 24 runs: `threshold="retune"` chose a threshold below
+0.8 in 12 of them (0.10-0.40). On these cutouts that barely changed sizes: the median predicted /
+painted diameter was 0.97 (0.89-1.08) at the retuned threshold and 0.95 at 0.8. `threshold="size"`
+would have chosen 0.10-0.55 (median 0.20), with size ratios 0.97-1.01 and a median object F1 of
+0.86 (retune 0.85, start model's 0.8: 0.84).
+
+**Time and memory.** On one Quadro RTX 6000, training ran at 7.0 s per 100 steps at batch 16
+(the GPU default; KMD's) using 1.6 GB of GPU memory at most; one validation of four 1,500 x 1,500 px
+BANC cutouts took about 5 s. A default fine-tune trained in 2-3.5 minutes (validation included);
+the before / after report at the end (an 18-threshold sweep with instancing, on the CPU) then took
+about 13 minutes for four BANC cutouts and 3 for four FAFB ones. On a CPU the default batch is 4
+(about 300 steps in 8 minutes on a 10-core laptop, in the worked example above).
 
 ### What you get
 

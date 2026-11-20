@@ -12,7 +12,8 @@ reads the result.
     python tools/finetune_sweep.py run --target banc --n 5 --seed 1 \\
         --gt-root /path/to/groundtruth --lists /path/to/train/dataset/cv --out runs/
     # all runs -> docs/benchmarks/finetune_sweep.csv, finetune_sweep_runs.csv, finetune_learning_curves.png
-    python tools/finetune_sweep.py summarise --out runs/ --docs docs/benchmarks
+    python tools/finetune_sweep.py summarise --out runs/ runs_lr1e-4/ --docs docs/benchmarks \
+        --iterations 2000 --val-every 200 --confirm runs_confirm/
 
 --gt-root holds the painted soma cutouts in our ground-truth layout (banc/soma_gt_zarr/bancsoma/
 and fafb/soma_gt_zarr/fafbsoma_relabel/, as in dcv-segmentation), --lists the cross-validation
@@ -115,22 +116,30 @@ def cmd_run(args):
 WEIGHTS_TO_DROP = "model.pt"
 
 
-def _curves(out):
-    """{run name: (summary, steps, AP, train seconds)} of every finished run."""
+def _curves(outs):
+    """{(lr, run name): (summary, steps, AP, train seconds)} of every finished run in the folders."""
     runs = {}
-    for summary_path in sorted(Path(out).glob("*/sweep_run.json")):
-        summary = json.loads(summary_path.read_text())
-        steps, ap, seconds = [], [], []
-        with open(summary_path.parent / "training_log.csv") as handle:
-            for row in csv.DictReader(handle):
-                if row["val_score"] not in ("", None):
-                    steps.append(int(row["step"]))
-                    ap.append(float(row["val_score"]))
-                    seconds.append(float(row["train_seconds"] or 0.0))
-        runs[summary_path.parent.name] = (summary, np.array(steps), np.array(ap), np.array(seconds))
+    for out in outs:
+        for summary_path in sorted(Path(out).glob("*/sweep_run.json")):
+            summary = json.loads(summary_path.read_text())
+            steps, ap, seconds = [], [], []
+            with open(summary_path.parent / "training_log.csv") as handle:
+                for row in csv.DictReader(handle):
+                    if row["val_score"] not in ("", None):
+                        steps.append(int(row["step"]))
+                        ap.append(float(row["val_score"]))
+                        seconds.append(float(row["train_seconds"] or 0.0))
+            key = (summary["lr"], summary_path.parent.name)
+            runs[key] = (summary, np.array(steps), np.array(ap), np.array(seconds))
     if not runs:
-        raise SystemExit(f"no finished run in {out}")
+        raise SystemExit(f"no finished run in {outs}")
     return runs
+
+
+def _at_defaults(steps, ap, iterations, val_every):
+    """The curve as a run with these settings would have validated it (same schedule caveat)."""
+    keep = np.isin(steps, np.arange(0, iterations + 1, val_every))
+    return ap[keep]
 
 
 def _patience_needed(ap, slack):
@@ -162,128 +171,157 @@ def cmd_summarise(args):
 
     # per run
     run_rows = []
-    for name, (s, steps, ap, seconds) in runs.items():
-        gain = ap - ap[0]
+    for (lr, name), (s, steps, ap, seconds) in runs.items():
         plateau = ap.max()
         reach = steps[int(np.argmax(ap >= PLATEAU_SHARE * plateau))]
         reach_gain = steps[int(np.argmax(ap >= ap[0] + PLATEAU_SHARE * (plateau - ap[0])))]
-        per_100 = (
-            np.diff(seconds[steps > 0]) / np.diff(steps[steps > 0]) * 100 if len(steps) > 2 else [np.nan]
+        per_100 = np.diff(seconds[steps > 0]) / np.diff(steps[steps > 0]) * 100
+        row = dict(
+            run=name,
+            lr=lr,
+            target=s["target"],
+            start=s["start"],
+            n_train=s["n_train"],
+            seed=s["seed"],
+            start_ap=round(float(ap[0]), 4),
+            best_ap=round(float(plateau), 4),
+            best_step=int(steps[int(np.argmax(ap))]),
+            step_98pct_of_plateau=int(reach),
+            step_98pct_of_gain=int(reach_gain),
+            patience_needed_every_50=_patience_needed(ap, PATIENCE_SLACK),
         )
-        run_rows.append(
-            dict(
-                run=name,
-                target=s["target"],
-                start=s["start"],
-                n_train=s["n_train"],
-                seed=s["seed"],
-                start_ap=round(float(ap[0]), 4),
-                best_ap=round(float(plateau), 4),
-                best_step=int(steps[int(np.argmax(ap))]),
-                step_98pct_of_plateau=int(reach),
-                step_98pct_of_gain=int(reach_gain),
-                patience_needed=_patience_needed(ap, PATIENCE_SLACK),
-                train_seconds_per_100_steps=round(float(np.median(per_100)), 2),
-                batch_size=s["batch_size"],
-                gpu=s["gpu"],
-                gpu_peak_memory_gb=s["gpu_peak_memory_gb"],
-                seconds_total=s["seconds_total"],
-                train_cutouts=" ".join(s["train"]),
-                validation_cutouts=" ".join(s["validation"]),
-                max_gain=round(float(gain.max()), 4),
+        if args.iterations and args.val_every:
+            short = _at_defaults(steps, ap, args.iterations, args.val_every)
+            row.update(
+                best_ap_at_defaults=round(float(short.max()), 4),
+                patience_needed_at_defaults=_patience_needed(short, PATIENCE_SLACK),
             )
+        row.update(
+            train_seconds_per_100_steps=round(float(np.median(per_100)), 2),
+            batch_size=s["batch_size"],
+            gpu=s["gpu"],
+            gpu_peak_memory_gb=s["gpu_peak_memory_gb"],
+            seconds_total=s["seconds_total"],
+            train_cutouts=" ".join(s["train"]),
+            validation_cutouts=" ".join(s["validation"]),
         )
-    fields = list(run_rows[0])
+        run_rows.append(row)
     with open(docs / "finetune_sweep_runs.csv", "w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer = csv.DictWriter(handle, fieldnames=list(run_rows[0]))
         writer.writeheader()
         writer.writerows(run_rows)
 
-    # per scenario x n: the median curve over seeds
+    # per lr x scenario x n: the median curve over seeds
     groups: dict = {}
-    for name, (s, steps, ap, _) in runs.items():
-        groups.setdefault((s["target"], s["n_train"]), []).append((steps, ap, name))
-    rows = []
-    for (target, n), members in sorted(groups.items()):
+    for (lr, _), (s, steps, ap, _) in runs.items():
+        groups.setdefault((lr, s["target"], s["n_train"]), []).append((steps, ap))
+
+    def median_curve(members):
         common = members[0][0]
-        for steps, _, _ in members:
+        for steps, _ in members:
             common = np.intersect1d(common, steps)
-        curves = np.array([ap[np.isin(steps, common)] for steps, ap, _ in members])
+        curves = np.array([ap[np.isin(steps, common)] for steps, ap in members])
+        return common, curves
+
+    rows = []
+    for (lr, target, n), members in sorted(groups.items(), key=lambda kv: (-kv[0][0], kv[0][1], kv[0][2])):
+        common, curves = median_curve(members)
         median = np.median(curves, axis=0)
         start, plateau = median[0], median.max()
-        reach = int(common[int(np.argmax(median >= PLATEAU_SHARE * plateau))])
-        reach_gain = int(common[int(np.argmax(median >= start + PLATEAU_SHARE * (plateau - start)))])
-        members_rows = [r for r in run_rows if r["target"] == target and r["n_train"] == n]
-        rows.append(
-            dict(
-                target=target,
-                start=START_FOR[target],
-                n_train=n,
-                seeds=len(members),
-                start_ap=round(float(start), 4),
-                plateau_ap=round(float(plateau), 4),
-                step_98pct_of_plateau=reach,
-                step_98pct_of_gain=reach_gain,
-                best_step_median=int(np.median([r["best_step"] for r in members_rows])),
-                patience_needed_max=int(max(r["patience_needed"] for r in members_rows)),
-                train_seconds_per_100_steps=round(
-                    float(np.median([r["train_seconds_per_100_steps"] for r in members_rows])), 2
-                ),
-                seconds_total_median=round(float(np.median([r["seconds_total"] for r in members_rows])), 0),
-            )
+        members_rows = [r for r in run_rows if r["lr"] == lr and r["target"] == target and r["n_train"] == n]
+        row = dict(
+            lr=lr,
+            target=target,
+            start=START_FOR[target],
+            n_train=n,
+            seeds=len(members),
+            start_ap=round(float(start), 4),
+            plateau_ap=round(float(plateau), 4),
+            step_98pct_of_plateau=int(common[int(np.argmax(median >= PLATEAU_SHARE * plateau))]),
+            step_98pct_of_gain=int(
+                common[int(np.argmax(median >= start + PLATEAU_SHARE * (plateau - start)))]
+            ),
+            best_ap_per_seed=" ".join(f"{r['best_ap']:.3f}" for r in members_rows),
+            best_step_per_seed=" ".join(str(r["best_step"]) for r in members_rows),
+            final_ap_median=round(float(median[-1]), 4),
         )
+        if args.iterations and args.val_every:
+            row["patience_needed_at_defaults_max"] = max(
+                r["patience_needed_at_defaults"] for r in members_rows
+            )
+        row.update(
+            train_seconds_per_100_steps=round(
+                float(np.median([r["train_seconds_per_100_steps"] for r in members_rows])), 2
+            ),
+            seconds_total_median=round(float(np.median([r["seconds_total"] for r in members_rows])), 0),
+        )
+        rows.append(row)
     with open(docs / "finetune_sweep.csv", "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
 
-    # the figure: one panel per scenario, median and range over seeds per n
-    targets = sorted({t for t, _ in groups})
-    fig, axes = plt.subplots(1, len(targets), figsize=(5.2 * len(targets), 3.8), sharey=True)
-    axes = np.atleast_1d(axes)
+    # the figure: rows = learning rate, columns = scenario; median and range over seeds per n
+    lrs = sorted({lr for lr, _, _ in groups}, reverse=True)
+    targets = sorted({t for _, t, _ in groups})
+    fig, axes = plt.subplots(
+        len(lrs), len(targets), figsize=(5.2 * len(targets), 3.3 * len(lrs)), sharex=True, sharey=True
+    )
+    axes = np.atleast_2d(axes)
     colours = {1: "#c6dbef", 2: "#6baed6", 5: "#2171b5", 10: "#08306b"}
-    for ax, target in zip(axes, targets):
-        for (t, n), members in sorted(groups.items()):
-            if t != target:
-                continue
-            common = members[0][0]
-            for steps, _, _ in members:
-                common = np.intersect1d(common, steps)
-            curves = np.array([ap[np.isin(steps, common)] for steps, ap, _ in members])
-            colour = colours.get(n, "grey")
-            ax.fill_between(common, curves.min(0), curves.max(0), color=colour, alpha=0.25, lw=0)
-            ax.plot(common, np.median(curves, 0), color=colour, lw=1.6, label=f"n = {n}")
-        ax.set_title(f"{START_FOR[target].upper()} model fine-tuned on {target.upper()} cutouts", fontsize=10)
-        ax.set_xlabel("training step")
-        ax.grid(alpha=0.3, lw=0.5)
-        if args.default_steps:
-            ax.axvline(args.default_steps, color="#b2182b", lw=1, ls="--")
-            ax.text(
-                args.default_steps, ax.get_ylim()[0], " default", color="#b2182b", fontsize=8, va="bottom"
+    for i, lr in enumerate(lrs):
+        for j, target in enumerate(targets):
+            ax = axes[i, j]
+            for (rate, t, n), members in sorted(groups.items()):
+                if rate != lr or t != target:
+                    continue
+                common, curves = median_curve(members)
+                colour = colours.get(n, "grey")
+                ax.fill_between(common, curves.min(0), curves.max(0), color=colour, alpha=0.2, lw=0)
+                ax.plot(common, np.median(curves, 0), color=colour, lw=1.5, label=f"n = {n}")
+            ax.set_title(
+                f"{START_FOR[target].upper()} model on {target.upper()} cutouts, lr {lr:g}", fontsize=10
             )
-    axes[0].set_ylabel("validation voxel AP (4 held-out cutouts)")
-    axes[-1].legend(title="training cutouts", fontsize=8, title_fontsize=8, loc="lower right", frameon=False)
+            ax.grid(alpha=0.3, lw=0.5)
+            if args.iterations:
+                ax.axvline(args.iterations, color="#b2182b", lw=1, ls="--")
+            if i == len(lrs) - 1:
+                ax.set_xlabel("training step")
+            if j == 0:
+                ax.set_ylabel("validation voxel AP")
+    axes[0, -1].legend(
+        title="training cutouts", fontsize=8, title_fontsize=8, loc="lower right", frameon=False
+    )
+    fig.suptitle(
+        "Median (line) and range (band) over 3 seeds; 4 held-out validation cutouts"
+        + (f"; dashed: default length {args.iterations} steps" if args.iterations else ""),
+        fontsize=9,
+    )
     fig.tight_layout()
-    fig.savefig(docs / "finetune_learning_curves.png", dpi=110)
+    fig.savefig(docs / "finetune_learning_curves.png", dpi=100)
+
     if args.confirm:
         confirm_rows = []
         for path in sorted(Path(args.confirm).glob("*/sweep_run.json")):
             c = json.loads(path.read_text())
-            long = runs.get(path.parent.name)
+            long = runs.get((c["lr"], path.parent.name))
             long_best = float(long[2].max()) if long else float("nan")
             confirm_rows.append(
                 dict(
                     run=path.parent.name,
+                    lr=c["lr"],
                     iterations=c["iterations"],
                     val_every=c["val_every"],
                     early_stopping=c.get("early_stopping"),
                     steps_run=c.get("steps_run"),
                     best_step=c["best_step"],
+                    start_ap=round(c["start_ap"], 4),
                     best_ap=round(c["best_ap"], 4),
                     long_run_best_ap=round(long_best, 4),
                     difference=round(c["best_ap"] - long_best, 4),
-                    seconds_total=c["seconds_total"],
+                    threshold=c["threshold"],
                     seconds_training=c["seconds_training"],
+                    seconds_total=c["seconds_total"],
                 )
             )
         with open(docs / "finetune_sweep_confirm.csv", "w", newline="") as handle:
@@ -312,9 +350,10 @@ def main(argv=None):
     p.add_argument("--early-stopping", type=int, default=None, help="patience (default: never stop)")
     p.add_argument("--lr", type=float, default=None, help="learning rate (default: finetune's)")
     p = sub.add_parser("summarise", help="tables and figure from finished runs")
-    p.add_argument("--out", required=True)
+    p.add_argument("--out", required=True, nargs="+", help="run folders (one per learning rate)")
     p.add_argument("--docs", default="docs/benchmarks")
-    p.add_argument("--default-steps", type=int, default=None, help="draw the chosen default")
+    p.add_argument("--iterations", type=int, default=None, help="the chosen default length, to check")
+    p.add_argument("--val-every", type=int, default=None, help="the chosen default validation interval")
     p.add_argument("--confirm", default=None, help="runs made with the chosen defaults, to compare")
     args = parser.parse_args(argv)
     {"run": cmd_run, "summarise": cmd_summarise}[args.command](args)

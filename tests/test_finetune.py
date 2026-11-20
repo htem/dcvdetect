@@ -73,7 +73,7 @@ def test_finetune_painted_round_trip(random_model, tmp_path):
         result = dcvdetect.finetune(_items("mask"), start=random_model, out_dir=out, verbose=False, **TINY)
     entry = json.loads((out / "dcvdetect_model.json").read_text())
     assert entry["parent"]["name"] == "dcv-banc-v2" and entry["role"] == "fine_tuned"
-    assert entry["training"]["recipe"]["lr"] == 1e-3 and entry["training"]["recipe"]["crop_px"] == 64
+    assert entry["training"]["recipe"]["lr"] == 1e-4 and entry["training"]["recipe"]["crop_px"] == 64
     assert len(entry["training"]["volumes"]["val"]) == 1 and result.report["held_out"]
     assert "start" in result.report and "painted" in result.report["finetuned"]["at_threshold"]
     assert (out / "report.json").exists() and (out / "training_log.csv").exists()

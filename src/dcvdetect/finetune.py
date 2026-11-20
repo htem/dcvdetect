@@ -74,11 +74,13 @@ SWEEP = tuple(round(0.10 + 0.05 * i, 2) for i in range(18))  # as `dcvdetect eva
 SELECTION_THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9)  # point-mode checkpoint selection: best F1 over these
 GT_MIN_DIAMETER_NM = 50.0  # the ground truth's floor (train_v2.py MIN_GT_DIAMETER_PX, 6.25 px at 8 nm)
 
-# Fine-tuning defaults that KMD's recipe does not set (it trains from scratch). Reasons in
-# the README; each is a parameter.
-FINETUNE_ITERATIONS = 2000
-FINETUNE_VAL_EVERY = 200
-EARLY_STOPPING = 5  # validations without improvement
+# Fine-tuning defaults that KMD's recipe does not set (it trains from scratch), measured by
+# the learning-curve sweep in docs/benchmarks/ (tools/finetune_sweep.py; README "How the
+# defaults were chosen"); each is a parameter.
+FINETUNE_ITERATIONS = 2000  # the slowest scenario's median AP reaches 98% of its plateau by 1,800
+FINETUNE_VAL_EVERY = 200  # 10 validations within the default length
+EARLY_STOPPING = 6  # validations without improvement: never stopped a sweep run short of its best by > 0.005
+FINETUNE_LR = 1e-4  # KMD's 1e-3 collapsed on 1-2 training cutouts; 1e-4 never did
 CPU_BATCH_SIZE = 4
 THRESHOLD_RULES = ("retune", "keep", "size")
 REPLAY_FRACTION = 0.25  # share of each batch drawn from our cutouts when replay is on
@@ -95,7 +97,7 @@ RECIPE_SOURCES = {
     "loss": "utils_v2.py:160-219 masked_focal_dice_loss via train_v2.py:301-306 loss_fn "
     "(focal 1.0, gamma 2, Dice 0.5, Dice masked after the sigmoid)",
     "optimizer": "train_v2.py:534-535 AdamW, weight decay 1e-4 (train_v2.py:152)",
-    "lr": "train_v2.py:151 LR = 1e-3 (also for fine-tuning: it beat 1e-4 in the README's check)",
+    "lr": "from scratch train_v2.py:151 LR = 1e-3; fine-tuning 1e-4 (docs/benchmarks/finetune_sweep.csv)",
     "lr schedule": "train_v2.py:163-164, 539-541 cosine to 1e-5 (per step here, per epoch there)",
     "grad clip": "train_v2.py:187, 340-342 GRAD_CLIP = 1.0",
     "mixed precision": "train_v2.py:320 amp.autocast (CUDA only here)",
@@ -108,7 +110,9 @@ RECIPE_SOURCES = {
     "seed": "train_v2.py:204 SEED = 42",
     "threshold='size'": "dcv-segmentation eval/scripts/evaluate_model.py:811-818 (diam_ratio), "
     "eval/README.md:35-36, eval/scripts/plot_banc_threshold_compare.py:7-10",
-    "fine-tune iterations / early stopping / threshold re-tuning / replay / point labels": "dcvdetect "
+    "fine-tune iterations / validation interval / early stopping / lr": "dcvdetect, measured: "
+    "docs/benchmarks/finetune_sweep.csv (tools/finetune_sweep.py)",
+    "threshold re-tuning / replay / point labels": "dcvdetect "
     "choices, not KMD's (README 'Fine-tuning on your own data')",
 }
 
@@ -917,9 +921,11 @@ def finetune(
         model folder, a DCVModel, or None (from scratch)
     out_dir : folder for the model (created; an existing model there is replaced)
     voxel_size_nm : (z, y, x) nm, for volumes that do not give their own
-    iterations : gradient steps (default 2000 when fine-tuning, KMD's 24,000 from scratch)
+    iterations : gradient steps (default 2000 when fine-tuning, measured; KMD's 24,000 from
+        scratch)
     val_every : steps between validations (default 200; 1,200 from scratch)
-    early_stopping : stop after this many validations without improvement (None: never)
+    early_stopping : stop after this many validations without improvement (default 6,
+        measured; None: never)
     threshold : the new model's threshold. 'retune' (default): the best object F1 on the
         validation volumes (dcvdetect.suggest_threshold; it may fall well below the start
         model's 0.8, which makes DCVs larger); 'keep': the start model's; 'size': the one
@@ -930,7 +936,7 @@ def finetune(
         volumes. They are fetched from GCS (dcvdetect[gcs] and Google credentials; without
         them a warning says replay is off) and never used for validation
     replay_fraction : share of each batch drawn from the replayed cutouts (default 0.25)
-    lr : learning rate (default KMD's 1e-3, fine-tuning or from scratch)
+    lr : learning rate (default 1e-4 when fine-tuning, measured; KMD's 1e-3 from scratch)
     batch_size : crops per step (default 16 on a GPU, KMD's; 4 on CPU)
     device : 'cuda', 'cpu', 'mps' (default CUDA when present)
     seed : random seed (KMD's 42)
@@ -1042,7 +1048,7 @@ def finetune(
         iterations=int(iterations or (kmd_train.MAX_STEPS if from_scratch else FINETUNE_ITERATIONS)),
         val_every=int(val_every or (kmd_train.VAL_EVERY_STEPS if from_scratch else FINETUNE_VAL_EVERY)),
         early_stopping=early_stopping or None,
-        lr=float(lr or kmd_train.LR),
+        lr=float(lr or (kmd_train.LR if from_scratch else FINETUNE_LR)),
         batch_size=int(batch_size or (kmd_train.BATCH_SIZE if device.type == "cuda" else CPU_BATCH_SIZE)),
         seed=int(seed),
         crop_px=int(crop_px),
