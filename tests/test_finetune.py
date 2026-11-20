@@ -241,11 +241,12 @@ def _gt_zarr(path, seed):
     import zarr
 
     em, labels, _ = blobs(seed=seed)
-    root = zarr.open_group(str(path), mode="w", zarr_format=2)
-    volumes = root.create_group("volumes")
-    volumes.create_array("em", data=em)
-    volumes.create_array("dcv_annot", data=(labels * 255).astype(np.uint8))
-    volumes.create_array("cell_seg", data=np.ones(em.shape, np.uint8))
+    volumes = zarr.open_group(str(path), mode="w").create_group("volumes")
+    arrays = {"em": em, "dcv_annot": (labels * 255).astype(np.uint8), "cell_seg": np.ones(em.shape, np.uint8)}
+    for name, data in arrays.items():  # zarr 3 calls it create_array, zarr 2 create_dataset
+        (volumes.create_array if hasattr(volumes, "create_array") else volumes.create_dataset)(
+            name, data=data
+        )
     return path
 
 
