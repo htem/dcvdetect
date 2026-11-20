@@ -77,7 +77,7 @@ def cmd_run(args):
         voxel_size_nm=(SECTION_NM[args.target], 8.0, 8.0),
         iterations=args.iterations,
         val_every=args.val_every,
-        early_stopping=None,
+        early_stopping=args.early_stopping,
         seed=args.seed,
         batch_size=args.batch_size,
     )
@@ -91,6 +91,8 @@ def cmd_run(args):
         validation=validation,
         iterations=args.iterations,
         val_every=args.val_every,
+        early_stopping=args.early_stopping,
+        steps_run=result.report["selection"]["steps_run"],
         batch_size=entry["training"]["recipe"]["batch_size"],
         lr=entry["training"]["recipe"]["lr"],
         best_step=result.report["selection"]["best_step"],
@@ -262,6 +264,32 @@ def cmd_summarise(args):
     axes[-1].legend(title="training cutouts", fontsize=8, title_fontsize=8, loc="lower right", frameon=False)
     fig.tight_layout()
     fig.savefig(docs / "finetune_learning_curves.png", dpi=110)
+    if args.confirm:
+        confirm_rows = []
+        for path in sorted(Path(args.confirm).glob("*/sweep_run.json")):
+            c = json.loads(path.read_text())
+            long = runs.get(path.parent.name)
+            long_best = float(long[2].max()) if long else float("nan")
+            confirm_rows.append(
+                dict(
+                    run=path.parent.name,
+                    iterations=c["iterations"],
+                    val_every=c["val_every"],
+                    early_stopping=c.get("early_stopping"),
+                    steps_run=c.get("steps_run"),
+                    best_step=c["best_step"],
+                    best_ap=round(c["best_ap"], 4),
+                    long_run_best_ap=round(long_best, 4),
+                    difference=round(c["best_ap"] - long_best, 4),
+                    seconds_total=c["seconds_total"],
+                    seconds_training=c["seconds_training"],
+                )
+            )
+        with open(docs / "finetune_sweep_confirm.csv", "w", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(confirm_rows[0]))
+            writer.writeheader()
+            writer.writerows(confirm_rows)
+        print((docs / "finetune_sweep_confirm.csv").read_text())
     print((docs / "finetune_sweep.csv").read_text())
 
 
@@ -280,10 +308,12 @@ def main(argv=None):
     p.add_argument("--iterations", type=int, default=6000)
     p.add_argument("--val-every", type=int, default=100)
     p.add_argument("--batch-size", type=int, default=None)
+    p.add_argument("--early-stopping", type=int, default=None, help="patience (default: never stop)")
     p = sub.add_parser("summarise", help="tables and figure from finished runs")
     p.add_argument("--out", required=True)
     p.add_argument("--docs", default="docs/benchmarks")
     p.add_argument("--default-steps", type=int, default=None, help="draw the chosen default")
+    p.add_argument("--confirm", default=None, help="runs made with the chosen defaults, to compare")
     args = parser.parse_args(argv)
     {"run": cmd_run, "summarise": cmd_summarise}[args.command](args)
 
