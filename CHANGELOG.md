@@ -4,6 +4,23 @@ All notable changes to dcvdetect. The format follows [Keep a Changelog](https://
 and versions follow [Semantic Versioning](https://semver.org/). Model releases are listed too:
 a new model is a minor version of the package.
 
+## [Unreleased]
+
+### Added
+- Fine-tuning on your own annotated EM: `dcvdetect.finetune()` and `dcvdetect finetune`, with KMD's
+  training recipe (loss, voxel AP and constants vendored from dcv-segmentation `train/train_v2.py` and
+  `train/utils_v2.py` into `_upstream/training.py`, hash-checked). `start="auto"` picks the released
+  model that scores best on your data; checkpoint selection on validation AP includes the start model;
+  early stopping; threshold re-tuned on held-out volumes; a before / after report. The result is a
+  model folder (`model.pt`, `dcvdetect_model.json` with parent model, sha256, data and recipe) that
+  `load_model(path)` and `--model-path` accept.
+- Point annotations (one click per DCV inside a crop) as well as painted masks:
+  `dcvdetect.annotated_volume`, `read_points` (CSV, JSON, WebKnossos `.nml` with bounding boxes as
+  crops), pseudo-labels from the start model (`dcvdetect.pointlabels`), and object scoring by point
+  matching (`dcvdetect.evaluate_points`).
+- HDF5 input (`file.h5/dataset`, extra `hdf5`).
+- MIT licence.
+
 ## [0.1.0] - 2026-11-19
 
 ### Added

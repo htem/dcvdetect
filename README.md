@@ -25,7 +25,8 @@ made by `tools/make_logo.py`.
 [Choosing a model](#choosing-a-model) · [Own data](#own-data-what-to-check) ·
 [Outputs](#outputs) · [Metrics](#metrics) · [Tuning](#tuning) · [Parameters](#parameters) ·
 [Third-party models](#third-party-models) · [Models and versions](#models-and-versions) · [What counts as a DCV](#what-counts-as-a-dcv) ·
-[Making more ground truth](#making-more-ground-truth) · [Cite](#cite) ·
+[Making more ground truth](#making-more-ground-truth) ·
+[Fine-tuning on your own data](#fine-tuning-on-your-own-data) · [Cite](#cite) ·
 [Acknowledgements](#acknowledgements)
 
 ## Install
@@ -42,7 +43,8 @@ uv add "git+https://github.com/htem/dcvdetect"                    # as a depende
 uv pip install "dcvdetect[cloud,tiff] @ git+https://github.com/htem/dcvdetect"   # with extras
 ```
 
-Extras: `cloud` (CloudVolume: precomputed volumes such as BossDB), `tiff` (TIFF stacks), `gcs`
+Extras: `cloud` (CloudVolume: precomputed volumes such as BossDB), `tiff` (TIFF stacks), `hdf5`
+(HDF5 volumes), `gcs`
 (our ground truth on Google Cloud Storage), `metrics` (pyarrow for Parquet output, pandas),
 `all`. `pip install` works the same way. For development: `uv sync --all-extras`
 and `uv run pytest` (see CONTRIBUTING.md).
@@ -244,7 +246,7 @@ ground-truth example above (voxel P 0.716, R 0.744 at 0.8).
 | FAFB, or other ssTEM of the adult fly brain with FAFB-like staining | `fafb` | trained on FAFB v14 at 8 nm, 40 nm sections |
 | BANC, or brain + nerve cord with BANC-like staining | `banc` | trained on BANC 4 nm EM decimated to 8 nm, 45 nm sections |
 | another fly preparation | try both with `dcvdetect preview`, then `dcvdetect evaluate` on a few painted sections | the two models saw different staining and noise |
-| another species, FIB-SEM, cryo-EM | start with `preview`; expect to fine-tune | see [Own data](#own-data-what-to-check) |
+| another species, FIB-SEM, cryo-EM | start with `preview`; expect to fine-tune | see [Own data](#own-data-what-to-check) and [Fine-tuning](#fine-tuning-on-your-own-data) |
 
 `domain="soma"` or `"cell"`: the current release has one model per dataset, trained on soma and
 whole-cell (neuropil) cutouts together, so both names load the same weights. Its cross-validated
@@ -274,7 +276,8 @@ scores are for somata; whole-cell scores are on validation cutouts (see [models]
 - **When to fine-tune.** If `dcvdetect evaluate` on 20-50 painted sections of your data gives
   object recall or precision far below the [model table](#models-and-versions) at every threshold,
   the model does not transfer. Other species, other fixation and staining, and other imaging
-  (FIB-SEM, SBEM, cryo) will often need it. See [Making more ground truth](#making-more-ground-truth).
+  (FIB-SEM, SBEM, cryo) will often need it. See [Making more ground truth](#making-more-ground-truth)
+  and [Fine-tuning on your own data](#fine-tuning-on-your-own-data).
 
 ## Outputs
 
@@ -502,10 +505,254 @@ marks.
 - **Score.** `dcvdetect evaluate --prob ... --labels cutout.zarr/volumes/dcv_annot --mask
   cutout.zarr/volumes/cell_seg --sweep-threshold`, or `dcvdetect.evaluate()` per cutout and
   `dcvdetect.pool_scores()` over them.
-- **Fine-tune.** Training code is in [htem/dcv-segmentation](https://github.com/htem/dcv-segmentation)
-  (`train/train_v2.py`, `train/run_cv.sh` for cross-validation folds); start from a released
-  checkpoint. Release the result with `release/export_to_dcvdetect.py`, or load it locally with
-  `load_model("banc", weights="my_model.pt")`.
+- **Fine-tune.** `dcvdetect.finetune()` / `dcvdetect finetune` (see
+  [Fine-tuning on your own data](#fine-tuning-on-your-own-data)). Points (one click per DCV) work
+  too, much faster to annotate. A model meant for release goes through
+  [htem/dcv-segmentation](https://github.com/htem/dcv-segmentation) (`train/train_v2.py`,
+  `release/export_to_dcvdetect.py`).
+
+## Fine-tuning on your own data
+
+When the released models do not transfer to your EM ([when to fine-tune](#own-data-what-to-check)),
+dcvdetect improves one on a few annotated volumes, with the recipe our models were trained with,
+and writes a model folder that every command accepts.
+
+```python
+import dcvdetect
+
+result = dcvdetect.finetune(
+    train=["gt/cell01.zarr", "gt/cell02.zarr", "gt/cell03.zarr", "gt/cell04.zarr"],  # our GT layout
+    voxel_size_nm=(40, 8, 8),
+    start="auto",  # default: the released model that scores best on your data, unchanged
+    out_dir="my_model",
+)
+model = dcvdetect.load_model("my_model")  # then detect / segment / measure as usual
+```
+
+```bash
+dcvdetect finetune gt/cell0*.zarr --voxel-size 40 8 8 --out-dir my_model --dry-run   # check, train nothing
+dcvdetect finetune gt/cell0*.zarr --voxel-size 40 8 8 --out-dir my_model
+dcvdetect detect new_em.zarr/raw --voxel-size 40 8 8 --model-path my_model --output run.zarr
+```
+
+### Worked example: the FAFB model adapted to BANC EM with one painted cutout
+
+BANC EM looks different from FAFB EM, so the FAFB model is a fair stand-in for "a model that does
+not quite fit your data". We fine-tuned it on ONE painted BANC soma cutout (`bancdcvsoma000`) and
+validated on another (`bancdcvsoma040`), on a laptop CPU, for 300 steps (batch 4) with a
+validation every 50. Both cutouts are held out from the released BANC model, whose own score on
+`bancdcvsoma040` is the reference. The script is `examples/finetune_fafb_to_banc.py`.
+
+```
+$ python examples/finetune_fafb_to_banc.py
+start: you asked for the FAFB model
+  train    AnnotatedVolume(bancdcvsoma000.zarr: mask, EM (8, 1500, 1500) at (45.0, 8.0, 8.0) nm, region 9388920 voxels, 379224 painted DCV voxels)
+  validate AnnotatedVolume(bancdcvsoma040.zarr: mask, EM (8, 1500, 1500) at (45.0, 8.0, 8.0) nm, region 3000700 voxels, 86861 painted DCV voxels)
+settings: 300 steps, batch 4, lr 0.001, validation every 50, early stopping None, device cpu
+  [1] step 0 (start model): validation voxel_ap 0.4098
+  [1] validation voxel_ap 0.7792  (best so far)
+  [1] validation voxel_ap 0.7792
+  [1] validation voxel_ap 0.8053  (best so far)
+  [1] validation voxel_ap 0.7975
+  [1] validation voxel_ap 0.7974
+  [1] validation voxel_ap 0.8044
+before / after on held-out validation volumes: bancdcvsoma040.zarr
+painted DCVs:
+                             threshold voxel AP  voxel P  voxel R object P object R object F1
+start (dcv-fafb-v2)               0.80    0.410    0.724    0.234    0.743    0.401     0.521
+fine-tuned                        0.35    0.805    0.727    0.745    0.784    0.864     0.822
+fine-tuned at start threshold     0.80    0.805    0.850    0.549    0.854    0.698     0.768
+checkpoint: step 150 of 300 by validation voxel_ap 0.8053 (start model 0.4098)
+threshold 0.35: best object F1 0.822 at threshold 0.35 (F1 0.768 at the released 0.8) (pooled over the validation volumes, painted DCVs)
+reference: the released BANC model on bancdcvsoma040, voxel AP 0.835
+```
+
+(2026-11-20, 10-core laptop CPU, 8 minutes; progress lines cut.) One painted cutout and 150 steps
+took the FAFB model from voxel AP 0.41 to 0.81 on a held-out BANC cutout, close to the 0.84 of
+the model trained on 34 BANC cutouts. The same run with points instead (one click per painted
+DCV, at the centre of its largest section, inside the soma mask; `lr=1e-4`) took the held-out
+point-matching object F1 from 0.49 to 0.80, and scored voxel AP 0.78 against the painted DCVs of
+the validation cutout, against 0.77 for the painted run at the same learning rate.
+
+This is one cutout of training data and a few minutes of CPU: it shows the machinery, not what a
+proper fine-tune reaches. With 10-20 cutouts and a GPU, use the defaults (2,000 steps, early
+stopping).
+
+### Two kinds of annotation
+
+| | painted DCVs (`labels=`) | points (`points=`) |
+|---|---|---|
+| what you give | every voxel of every DCV painted, the EM's shape (bool, 0/1, 0/255 or instance ids) | one click per DCV, anywhere inside it, plus the crop (or mask) that frames them |
+| the contract | every DCV inside the region is painted | EVERY DCV inside the crop is clicked; outside the crop nothing is assumed |
+| cost | slow (our protocol: WebKnossos, peer review) | much faster |
+| what the model learns | DCV boundaries exactly, as our released models | positions exactly; boundaries from the start model's outlines, or from disks |
+| scoring | voxel and object precision / recall, voxel AP | object precision / recall by point matching only |
+
+**Painted DCVs are the recommended path for the best accuracy.** Points are much faster to make,
+and they cost boundary accuracy: the outlines a points-trained model learns come from the start
+model (or from disks), so check its sizes and shapes, and the per-section [metrics](#metrics),
+against a few painted DCVs before you use them.
+
+**How clicks become training targets** (`dcvdetect.pointlabels`). The start model predicts the
+annotated volume and its DCVs are separated with the deployed instancing (8 nm watershed + 3D
+stitch, at its threshold). A predicted DCV within 40 nm of a click, in the click's section,
+becomes a positive, all of its voxels (clicks and DCVs paired one to one, nearest first). A click
+no prediction matches gets a disk of `disk_diameter_nm` (80 nm) on the clicked section. Every
+other voxel of the crop is background, including predictions nobody clicked. A 16 nm ring around
+each positive is left out of the loss, because there the outline is a guess. `relabel=True`
+(`--relabel`) labels the clicks again with the fine-tuned model and trains once more. Without a
+start model (`start=None`) every click is a disk, with a warning. The 80 nm default lies between
+the median per-section diameter of the published detections (62-77 nm; dcv-segmentation
+`DATA_CATALOG.md`) and the median largest-section diameter of painted BANC DCVs (95-98 nm in
+`bancdcvsoma000` and `bancdcvsoma040`); clicks usually land where a DCV looks clearest.
+
+**How clicks are scored** (`dcvdetect.evaluate_points`). A predicted DCV within 40 nm of a
+held-out click, in its section, is a true positive (one to one, nearest first); clicks left over
+are false negatives; predicted DCVs left over with most of their voxels inside the crop are false
+positives. Voxel scores need painted masks, so there are none.
+
+### Inputs
+
+Each training or validation volume is one of:
+
+- a zarr in our ground-truth layout (`volumes/em`, `volumes/dcv_annot`, optional
+  `volumes/cell_seg` as the region, optional `volumes/em_zctx` with one real context section either
+  side), given as a path;
+- a dict of [`annotated_volume`](#fine-tuning-on-your-own-data) arguments: `em`, `labels` or
+  `points`, optional `mask` and `crop` (one box `(z0, z1, y0, y1, x0, x1)` or a list, end
+  exclusive), `voxel_size_nm`, `origin` (where `em[0, 0, 0]` sits in the frame of the points and
+  crops), `name`, `invert`;
+- an `AnnotatedVolume` from `dcvdetect.annotated_volume(...)`.
+
+Arrays come from anything `open_volume` reads: numpy, `.npy`, TIFF stacks, zarr, N5, HDF5
+(`file.h5/dataset`, `dcvdetect[hdf5]`) and CloudVolume URLs (only the crop plus a 64 px context
+margin is read). Points come from an `(n, 3)` z, y, x array, a CSV with `z,y,x` (voxels),
+`z_nm,y_nm,x_nm` or `z_vox,y_vox,x_vox` columns (so a corrected `dcvs.csv` from `dcvdetect detect`
+works), a JSON list, or a WebKnossos skeleton (`.nml`). For the CLI, list the volumes in a JSON
+manifest; relative paths are read from its folder:
+
+```json
+{"train": [{"em": "a.zarr/em", "labels": "a.zarr/dcvs", "voxel_size_nm": [40, 8, 8]},
+           {"em": "b.tif", "points": "b_clicks.csv", "crop": [0, 10, 0, 900, 0, 900], "voxel_size_nm": [40, 8, 8]}],
+ "val":   [{"em": "c.zarr/em", "labels": "c.zarr/dcvs", "mask": "c.zarr/cell", "voxel_size_nm": [40, 8, 8]}]}
+```
+
+`dcvdetect finetune --manifest annotations.json --out-dir my_model --dry-run` checks everything
+and prints the plan. The checks, each a `DCVDetectWarning` or an error: labels, masks and EM have
+the same shape; label values (instance ids are taken as DCV, float labels thresholded, a mostly
+painted volume flagged as possibly inverted, an empty one as background only); points outside
+their crop or mask are dropped and counted (and the warning suggests `origin=` or x/y/z order);
+points without a crop are assumed to cover the whole volume; fewer than 3 sections; and, as for
+detection, xy voxel sizes other than 8 nm are resampled (with the 4 nm rule of the start model)
+and section thicknesses far from the start model's are flagged.
+
+**Annotating in WebKnossos.** *Painted:* paint DCVs with the brush in a volume annotation layer
+([Making more ground truth](#making-more-ground-truth)); download the annotation (a zip with the
+volume layer) and read it with the `webknossos` Python package, for example
+`with wk.Annotation.load("annotation.zip").temporary_volume_layer_copy() as layer:
+labels = layer.get_finest_mag().read()[0].transpose(2, 1, 0)` (x, y, z to z, y, x; check the
+package's documentation for your version), then pass `labels=` with the EM of the same box and
+`origin=` its corner. *Points:* in a skeleton annotation place one node inside every DCV (any
+tree), draw a bounding box around each region where you clicked every DCV, and download the
+`.nml`. `dcvdetect.read_webknossos_nml("x.nml")` returns the nodes as points, the bounding boxes
+as crops and the voxel size; pass `origin=` if your EM array does not start at the dataset's
+voxel (0, 0, 0).
+
+### What happens
+
+1. Volumes are checked and put on the model grid. Without `val`, whole volumes are held out
+   (`val_fraction`, at least one); sections of one volume never go to both sides, because they
+   are too alike to check against. With a single volume nothing can be held out: training runs
+   for the set length, the threshold is kept and the report is on the training volume, with a
+   warning.
+2. The start model. `start="auto"` scores each released model, unchanged, on your training
+   volumes (voxel AP for painted volumes, best object F1 for clicked ones), takes the best, and
+   prints the scores and why; ties within 0.01 go to the model whose section thickness is closer
+   to yours. `"fafb"`, `"banc"`, a model folder or `None` (from scratch) choose directly.
+3. Targets: painted DCVs narrower than 50 nm become background (the ground truth's floor, as in
+   KMD's training data); clicks become targets as above.
+4. Training, with KMD's recipe: the loss, the AP and the constants below are KMD's own code,
+   vendored from `train/train_v2.py` and `train/utils_v2.py` into `dcvdetect._upstream.training`
+   and hash-checked (a change to KMD's recipe shows as drift). Every validation scores the model
+   with the deployed tiled inference, and the best checkpoint is kept, **the start model itself
+   included**, so a fine-tune cannot end worse on validation than it started (it warns when
+   nothing beat the start). Early stopping ends the run after `early_stopping` validations without
+   a better score.
+5. The threshold is re-tuned on the validation volumes with `suggest_threshold` (best object F1
+   over 0.10-0.95, keeping the start model's 0.8 unless another is better by 0.02 F1). The
+   released 0.8 was chosen on size fidelity instead (the median predicted DCV diameter equals the
+   painted one), and a lower threshold makes DCVs larger: if you use DCV sizes, compare them with
+   painted DCVs, and pass `threshold=` to `detect` to override. The report also gives the
+   fine-tuned model's scores at the start model's threshold.
+6. The model folder is written, and the before / after report printed.
+
+| setting | value | from KMD's code (htem/dcv-segmentation, commit in `_upstream/manifest.json`) |
+|---|---|---|
+| network | the start model's U-Net (3 sections in, 1 out, depth 4, 16 features) | `train/train_v2.py:532-533` |
+| input | 2.5D: the section and one either side, EM / 255 | `train_v2.py:135`, `utils_v2.py:514-521, 545` |
+| crops | 320 px, anchored on a random annotated voxel; loss on the centre 256 px | `train_v2.py:144-145`, `utils_v2.py:265-277, 497-512` |
+| augmentation | flips, gamma 0.8-1.2, rotation up to 180 degrees (reflected borders), brightness / contrast ±0.2, each p 0.5 | `train_v2.py:275-288` |
+| loss | focal (alpha 1, gamma 2) + 0.5 × soft Dice, both masked to the annotated region, Dice after the sigmoid ("dicefix") | `utils_v2.py:160-219`, `train_v2.py:186-192, 301-306` |
+| optimiser | AdamW, weight decay 1e-4, cosine schedule to 1e-5, gradient-norm clip 1, mixed precision on CUDA | `train_v2.py:151-152, 163-164, 187, 320, 340-342, 534-541` |
+| checkpoint | best validation voxel AP over the annotated region minus a 64 px border | `train_v2.py:146, 171-173, 393, 583-625`; `utils_v2.py:131-154` |
+| positive-biased crops | off | `train_v2.py:129` |
+
+Fine-tuning options (generated from `dcvdetect.parameters.FINETUNE_PARAMETERS`):
+
+<!-- finetune-parameters:start -->
+| Python / CLI | default | unit | what it changes | when to change it | default from |
+|---|---|---|---|---|---|
+| `iterations` / `--iterations` | 2000 (fine-tune); 24000 (from scratch) | gradient steps | Training length; early stopping usually ends a fine-tune sooner. | More for large or very different data. | from scratch: dcv-segmentation train/train_v2.py:161 MAX_STEPS; fine-tune: dcvdetect |
+| `val_every` / `--val-every` | 200 (fine-tune); 1200 (from scratch) | steps | Steps between validations (checkpoint choice, early stopping). | Validation is slow on CPU (raise it) or the run is short (lower it). | from scratch: dcv-segmentation train/train_v2.py:179 VAL_EVERY_STEPS; fine-tune: dcvdetect |
+| `early_stopping` / `--early-stopping` | 5 | validations | Stop after this many validations without a better score; 0 never stops early. | Noisy validation (raise it). | dcvdetect (KMD trains a fixed length and keeps the best checkpoint) |
+| `lr` / `--lr` | 1e-3 | learning rate | AdamW learning rate at the start of the cosine schedule (down to 1e-5). | The validation score falls from step 0 (lower it) or barely moves (raise it). | dcv-segmentation train/train_v2.py:151 LR (for fine-tuning: README worked example, 1e-3 beat 1e-4) |
+| `batch_size` / `--batch-size` | 16 (GPU); 4 (CPU) | crops per step | Crops per gradient step. Memory and speed; small batches are noisier. | Out of GPU memory (lower). | GPU: dcv-segmentation train/train_v2.py:148 BATCH_SIZE; CPU: dcvdetect |
+| `seed` / `--seed` | 42 |  | Random seed for the split, crops and augmentation. | To check a result is not luck (try several). | dcv-segmentation train/train_v2.py:204 SEED |
+| `val_fraction` / `--val-fraction` | 0.2 | share of volumes | Whole volumes held out for validation when none are given (at least one). | Few volumes: give the validation volumes yourself. | dcvdetect |
+| `disk_diameter_nm` / `--disk-diameter-nm` | 80 | nm | Clicks: disk painted where the start model finds no DCV. | DCVs in your data are much larger or smaller. | dcvdetect: BANC / FAFB median DCV diameters 62-98 nm (dcvdetect.pointlabels) |
+| `relabel` / `--relabel` | off |  | Clicks: label them again with the fine-tuned model and train once more. | The start model missed many clicked DCVs (many disks). | dcvdetect |
+| `gt_min_diameter_nm` / `--gt-min-diameter-nm` | 50 | nm | Painted DCVs narrower than this are set to background; 0 keeps all. | Only with a reason: it defines what a DCV is. | the ground truth's floor (train_v2.py:95-108) |
+| `crop_px` / `--crop-px` | 320 | px (8 nm grid) | Size of each training crop (multiple of 16). | Rarely; memory. | dcv-segmentation train/train_v2.py:144 CROP_SIZE |
+| `loss_px` / `--loss-px` | 256 | px (8 nm grid) | Centre of the crop that is supervised (the rest is context). | Rarely; together with crop_px. | dcv-segmentation train/train_v2.py:145 LOSS_SIZE |
+| `num_workers` / `--num-workers` | torch's choice | CPU threads | Threads torch may use on CPU. | Sharing a machine. | dcvdetect |
+<!-- finetune-parameters:end -->
+
+**dcvdetect's own choices** (KMD trains from scratch, so his recipe does not set them): 2,000
+steps with a validation every 200 and early stopping after 5 validations without improvement,
+because selection keeps the best checkpoint anyway; batch 4 on CPU; the step-0 baseline in
+checkpoint selection; object-F1 selection for clicks (they have no voxel truth); the cosine
+schedule stepped per step rather than per epoch (the same shape, over a run counted in steps).
+The learning rate stays KMD's 1e-3: in the worked example above it beat 1e-4 (validation voxel AP
+0.805 against 0.774 after 300 steps; one cutout, one seed). Each is a parameter; they are starting
+points, not measured optima.
+
+### What you get
+
+`out_dir/` holds `model.pt` (weights, plus the model description, loadable with
+`torch.load(weights_only=True)`), `dcvdetect_model.json` (architecture, grid, threshold and how it
+was chosen, instancing defaults, the parent model's name, version and weights sha256, every
+training volume and how its targets were made, the recipe with its sources, steps run, the
+checkpoint chosen, time, device, torch and dcvdetect versions), `report.json` (start model against
+fine-tuned model on the validation volumes, with the full threshold sweep) and `training_log.csv`
+(loss, learning rate and validation score per logged step). `dcvdetect.load_model("out_dir")` and
+`--model-path out_dir` on `check`, `preview` and `detect` use it; `dcvdetect.json` of a detection
+run names it and its sha256.
+
+### Compared with retraining VesiclePy
+
+For our VesiclePy comparison (htem/dcv-gt, branch `vesiclepy`, `vesiclepy/README.md`), VesiclePy
+was fine-tuned with its own "continue retraining from a checkpoint" recipe: the legacy PyTorch
+Connectomics at commit 8f242a5a (VesiclePy needs its yacs `Trainer` API), a YAML configuration,
+CLAHE preprocessing of the EM, targets prepared by a separate script (`prep_ft_data.py`), 10,000
+iterations per fold, and a checkpoint chosen afterwards by validation loss. One fold took 1.22-1.32 h
+(FAFB) and 1.75-2.08 h (BANC) of training on one cluster GPU (`results/finetune/ft_training.csv`).
+dcvdetect differs in how it is run: it installs with the detector (no second framework, no
+configuration file), takes your volumes in their own formats with their voxel sizes and checks
+them, accepts clicks as well as painted masks, selects the checkpoint on the score that is
+reported (validation AP) rather than the loss, stops early, re-tunes the threshold and reports
+before and after on held-out volumes, and writes a model that the same tool runs.
+**[PLACEHOLDER: the measured comparison of accuracy and training time, dcvdetect against
+VesiclePy, on the same folds and GPU, goes here once it is run. No claim is made until then.]**
 
 ## Cite
 

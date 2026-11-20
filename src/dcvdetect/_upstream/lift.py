@@ -158,6 +158,50 @@ VENDOR_PLAN = {
             ],
         },
     },
+    "training": {
+        "header": _COMMON_HEADER.format(
+            title="training.py -- KMD's training recipe: loss, AP and hyperparameters (train_v2.py).",
+            description=(
+                "dcvdetect.finetune trains with these definitions, so a fine-tune uses the loss and\n"
+                "settings the released models were trained with, and any change to KMD's recipe shows\n"
+                "up as drift in manifest.json. masked_focal_dice_loss: focal + soft Dice, both masked\n"
+                "to the supervised region (Dice masked after the sigmoid, 'dicefix'). loss_fn binds\n"
+                "it to the constants below. ap_from_histograms: the voxel average precision KMD\n"
+                "selects checkpoints on. centre_crop: supervise the centre LOSS_SIZE of a CROP_SIZE\n"
+                "input. The constants are train_v2.py's: crop 320 / loss 256, AdamW lr 1e-3, weight\n"
+                "decay 1e-4, cosine to 1e-5, grad-norm clip 1, batch 16, 24,000 steps, validation\n"
+                "every 1,200 steps, selection on AP, seed 42."
+            ),
+        )
+        + "\nimport numpy as np\nimport torch\nimport torch.nn.functional as F\n",
+        "lift": {
+            "train/utils_v2.py": ["centre_crop", "N_BINS", "ap_from_histograms", "masked_focal_dice_loss"],
+            "train/train_v2.py": [
+                "Z_CONTEXT",
+                "CROP_SIZE",
+                "LOSS_SIZE",
+                "VAL_MARGIN",
+                "BATCH_SIZE",
+                "LR",
+                "WEIGHT_DECAY",
+                "MAX_STEPS",
+                "LR_SCHEDULE",
+                "LR_MIN",
+                "SELECT_ON",
+                "VAL_EVERY_STEPS",
+                "POSITIVE_CROP_DATASETS",
+                "POS_WEIGHT",
+                "GRAD_CLIP",
+                "DICE_WEIGHT",
+                "FOCAL_WEIGHT",
+                "FOCAL_ALPHA",
+                "FOCAL_GAMMA",
+                "MASK_DICE_AFTER_SIGMOID",
+                "SEED",
+                "loss_fn",
+            ],
+        },
+    },
 }
 
 # Upstream definitions that dcvdetect does NOT lift but whose behaviour it relies on. They
@@ -173,7 +217,14 @@ NOT_LIFTED = {
         "SlabDataset": "reference (z clamping and /255 normalisation in dcvdetect.inference)",
     },
     "train/utils_v2.py": {
-        "Zarr2DDatasetV2": "reference (training normalisation em/255 and z replicate padding)",
+        "Zarr2DDatasetV2": "reference (training normalisation em/255 and z replicate padding; "
+        "cell-aware crops and the 50 nm GT floor adapted in dcvdetect.finetune)",
+    },
+    "train/train_v2.py": {
+        "get_transforms": "adapted (dcvdetect.finetune._augment: the same augmentations in torch)",
+        "train_one_epoch": "adapted (dcvdetect.finetune: AMP, grad clipping, centre-crop loss)",
+        "validate": "adapted (dcvdetect.finetune._validate: AP over the supervised region)",
+        "main": "reference (AdamW, cosine schedule, checkpoint selection on validation AP)",
     },
     "inference/pipeline/build_cell_dcv_master.py": {
         "main": "reference (is_rep, n_slices, max_diameter_px in dcvdetect.metrics)",

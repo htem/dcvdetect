@@ -34,10 +34,11 @@ dependencies = [
 [project.optional-dependencies]
 cloud = ["cloud-volume>=8"]                 # CloudVolume / precomputed / BossDB sources
 tiff = ["tifffile>=2023.1"]                 # TIFF stacks
+hdf5 = ["h5py>=3.8"]                      # HDF5 volumes
 gcs = ["gcsfs>=2023.1"]                     # the ground-truth cutouts on Google Cloud Storage
 # pyarrow writes Parquet; pandas for Table.to_pandas()
 metrics = ["pyarrow>=12", "pandas>=1.5"]
-all = ["dcvdetect[cloud,tiff,gcs,metrics]"]
+all = ["dcvdetect[cloud,tiff,hdf5,gcs,metrics]"]
 
 [project.scripts]
 dcvdetect = "dcvdetect.cli:main"
@@ -82,7 +83,7 @@ target-version = "py310"
 # _upstream/ is KMD's code copied verbatim (hash-checked against dcv-segmentation): not restyled
 extend-exclude = ["src/dcvdetect/_upstream/unet.py", "src/dcvdetect/_upstream/postproc.py",
                   "src/dcvdetect/_upstream/enriched.py", "src/dcvdetect/_upstream/evaluation.py",
-                  "src/dcvdetect/_upstream/subpixel_geometry.py"]
+                  "src/dcvdetect/_upstream/subpixel_geometry.py", "src/dcvdetect/_upstream/training.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "NPY"]
@@ -98,7 +99,7 @@ quote-style = "double"
 [tool.mypy]
 python_version = "3.10"
 files = ["src/dcvdetect"]
-exclude = ["src/dcvdetect/_upstream/(unet|postproc|enriched|evaluation|subpixel_geometry)\\.py"]
+exclude = ["src/dcvdetect/_upstream/(unet|postproc|enriched|evaluation|subpixel_geometry|training)\\.py"]
 ignore_missing_imports = true
 follow_imports = "silent"
 check_untyped_defs = false

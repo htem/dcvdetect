@@ -45,3 +45,23 @@ def synthetic_prob():
         disc = np.exp(-((yy - cy) ** 2 + (xx - cx) ** 2) / (2 * 8.0**2))
         prob[1:3] = np.maximum(prob[1:3], disc)
     return np.round(prob * 255).astype(np.uint8)
+
+
+def blobs(seed=0, shape=(4, 160, 160), n=12):
+    """EM with dark discs (fake DCVs), their painted mask, and one click per disc."""
+    rng = np.random.default_rng(seed)
+    em = rng.normal(170, 10, size=shape)
+    labels = np.zeros(shape, dtype=bool)
+    yy, xx = np.mgrid[: shape[1], : shape[2]]
+    points = []
+    for _ in range(n):
+        z, cy, cx = (
+            rng.integers(0, shape[0]),
+            rng.integers(12, shape[1] - 12),
+            rng.integers(12, shape[2] - 12),
+        )
+        disc = (yy - cy) ** 2 + (xx - cx) ** 2 < 36
+        em[z][disc] = 60
+        labels[z][disc] = True
+        points.append((z, cy, cx))
+    return np.clip(em, 0, 255).astype(np.uint8), labels, np.array(points)

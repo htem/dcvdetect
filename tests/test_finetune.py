@@ -1,0 +1,155 @@
+"""Fine-tuning: point labels, the training loop on CPU (a few steps), and the saved model."""
+
+import json
+import warnings
+
+import numpy as np
+import pytest
+import torch
+from conftest import blobs
+
+import dcvdetect
+from dcvdetect import DCVDetectWarning, cli
+from dcvdetect.finetune import apply_gt_floor, choose_start
+from dcvdetect.pointlabels import pseudo_label
+
+TINY = dict(iterations=3, val_every=2, batch_size=2, crop_px=64, loss_px=32, voxel_size_nm=(45, 8, 8))
+
+
+def test_pseudo_labels_from_start_model_predictions():
+    em, labels, points = blobs(n=6)
+    vol = dcvdetect.annotated_volume(
+        em, points=points[:5], crop=(0, 4, 0, 160, 0, 160), voxel_size_nm=(45, 8, 8)
+    )
+    # a 'start model' that found every DCV (probability 1 inside), plus one false object
+    prob = np.where(labels, 255, 0).astype(np.uint8)
+    prob[0, 150:158, 150:158] = 255
+    target, weight, info = pseudo_label(vol, prob=prob, threshold=0.8)
+    assert info["n_matched"] == 5 and info["n_disks"] == 0
+    assert info["n_unclicked_predictions"] == 2  # the sixth (unclicked) DCV and the false object
+    z, y, x = points[5]
+    assert not target[z, y, x] and weight[z, y, x] == 1  # unclicked: taught as background
+    z, y, x = points[0]
+    assert target[z, y, x] and weight[z, y, x] == 1
+    assert (weight == 0).any() and not (target & (weight == 0)).any()  # the ignore ring is outside
+
+
+def test_pseudo_labels_disks_without_start_model():
+    em, _, points = blobs(n=3)
+    vol = dcvdetect.annotated_volume(em, points=points, crop=(0, 4, 0, 160, 0, 160), voxel_size_nm=(45, 8, 8))
+    with pytest.warns(DCVDetectWarning, match="approximate"):
+        target, _, info = pseudo_label(vol, prob=None, disk_diameter_nm=80)
+    assert info["n_disks"] == 3
+    z, y, x = points[0]
+    assert target[z, y, x] and target[z, y, x + 5] and not target[z, y, x + 6]  # radius 40 nm = 5 px
+
+
+def test_gt_floor_drops_small_objects():
+    labels = np.zeros((1, 80, 80), bool)
+    yy, xx = np.mgrid[:80, :80]
+    labels[0][(yy - 20) ** 2 + (xx - 20) ** 2 <= 36] = True  # ~100 nm
+    labels[0][(yy - 60) ** 2 + (xx - 60) ** 2 <= 4] = True  # ~30 nm
+    kept, dropped = apply_gt_floor(labels)
+    assert dropped == 1 and kept[0, 20, 20] and not kept[0, 60, 60]
+
+
+def _items(kind, n=3):
+    items = []
+    for i in range(n):
+        em, labels, points = blobs(seed=i)
+        item = dict(em=em, name=f"v{i}")
+        if kind == "mask":
+            item["labels"] = labels
+        else:
+            item.update(points=points, crop=(0, 4, 0, 160, 0, 160))
+        items.append(item)
+    return items
+
+
+def test_finetune_painted_round_trip(random_model, tmp_path):
+    out = tmp_path / "ft"
+    with warnings.catch_warnings():  # a random start model may or may not be beaten in 3 steps
+        warnings.simplefilter("ignore", DCVDetectWarning)
+        result = dcvdetect.finetune(_items("mask"), start=random_model, out_dir=out, verbose=False, **TINY)
+    entry = json.loads((out / "dcvdetect_model.json").read_text())
+    assert entry["parent"]["name"] == "dcv-banc-v2" and entry["role"] == "fine_tuned"
+    assert entry["training"]["recipe"]["lr"] == 1e-3 and entry["training"]["recipe"]["crop_px"] == 64
+    assert len(entry["training"]["volumes"]["val"]) == 1 and result.report["held_out"]
+    assert "start" in result.report and "painted" in result.report["finetuned"]["at_threshold"]
+    assert (out / "report.json").exists() and (out / "training_log.csv").exists()
+    model = dcvdetect.load_model(out)
+    assert model.threshold == entry["threshold"]
+    em, _, _ = blobs(seed=9)
+    prob, dcvs = model.detect(em, voxel_size_nm=(45, 8, 8))
+    assert prob.shape == em.shape and "diameter_nm" in dcvs.table
+    assert all(torch.isfinite(value).all() for value in model.network.state_dict().values())
+
+
+def test_finetune_points_from_scratch_and_cli(tmp_path, capsys):
+    items = _items("points", n=2)
+    for i, item in enumerate(items):
+        np.save(tmp_path / f"em{i}.npy", item["em"])
+        np.savetxt(
+            tmp_path / f"p{i}.csv", item["points"], delimiter=",", header="z,y,x", comments="", fmt="%d"
+        )
+    manifest = {
+        "train": [
+            {"em": "em0.npy", "points": "p0.csv", "crop": [0, 4, 0, 160, 0, 160], "voxel_size_nm": [45, 8, 8]}
+        ],
+        "val": [
+            {"em": "em1.npy", "points": "p1.csv", "crop": [0, 4, 0, 160, 0, 160], "voxel_size_nm": [45, 8, 8]}
+        ],
+    }
+    (tmp_path / "m.json").write_text(json.dumps(manifest))
+    out = tmp_path / "scratch"
+    args = ["finetune", "--manifest", str(tmp_path / "m.json"), "--start", "none", "--out-dir", str(out)]
+    args += [
+        "--iterations",
+        "2",
+        "--val-every",
+        "1",
+        "--batch-size",
+        "2",
+        "--crop-px",
+        "64",
+        "--loss-px",
+        "32",
+        "--quiet",
+    ]
+    with pytest.warns(DCVDetectWarning):
+        cli.main(args + ["--dry-run"])
+    assert "nothing was trained" in capsys.readouterr().out and not out.exists()
+    with pytest.warns(DCVDetectWarning, match="approximate|from scratch"):
+        cli.main(args)
+    text = capsys.readouterr().out
+    assert "clicked DCVs" in text and "model written" in text
+    entry = json.loads((out / "dcvdetect_model.json").read_text())
+    assert entry["parent"] is None and entry["dataset"] == "custom"
+    assert entry["training"]["recipe"]["lr"] == 1e-3  # KMD's from-scratch rate
+    cli.main(["check", str(tmp_path / "em0.npy"), "--voxel-size", "45", "8", "8", "--model-path", str(out)])
+    assert entry["name"] in capsys.readouterr().out
+
+
+def test_one_volume_warns_and_keeps_threshold(random_model, tmp_path):
+    with pytest.warns(DCVDetectWarning, match="only one annotated volume"):
+        result = dcvdetect.finetune(
+            _items("mask", n=1), start=random_model, out_dir=tmp_path / "one", verbose=False, **TINY
+        )
+    assert not result.report["held_out"] and result.model.threshold == random_model.threshold
+
+
+def test_choose_start_prefers_the_better_model(random_model, random_network):
+    from dcvdetect.model import DCVModel
+    from dcvdetect.registry import select_model
+
+    blank = torch.nn.Sequential(torch.nn.Conv2d(3, 1, 1))
+    torch.nn.init.zeros_(blank[0].weight)
+    torch.nn.init.constant_(blank[0].bias, -10.0)  # predicts nothing
+    worse = DCVModel(select_model("fafb"), blank.eval(), "cpu", None)
+    items = _items("mask", n=1)
+    best, volumes, why, scores = choose_start(
+        items, [worse, random_model], voxel_size_nm=(45, 8, 8), verbose=False
+    )
+    assert set(scores) == {"dcv-fafb-v2", "dcv-banc-v2"}
+    assert best is (random_model if scores["dcv-banc-v2"] > scores["dcv-fafb-v2"] else worse)
+    assert "chose" in why and len(volumes) == 1

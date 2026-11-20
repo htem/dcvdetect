@@ -17,6 +17,12 @@ numbers are comparable with the model table in the README.
 
     table = dcvdetect.evaluate(prob, painted, mask=soma)    # one row per threshold
     dcvdetect.suggest_threshold(table)                       # -> (threshold, reason)
+
+Annotations made of POINTS (one click per DCV, see dcvdetect.annotations) have no voxel
+truth, so evaluate_points() scores objects only: a predicted DCV within match_radius_nm of
+a click (in the click's section) is a true positive, each click and each prediction used at
+most once (nearest pairs first); clicks left over are false negatives; predicted DCVs left
+over whose voxels lie mostly inside the annotated region are false positives.
 """
 
 import numpy as np
@@ -100,24 +106,22 @@ def evaluate(prob, labels, mask=None, thresholds=DEFAULT_THRESHOLDS, score_margi
 
 
 def _add_rates(table):
-    """Precision / recall / F1 columns from the count columns."""
+    """Precision / recall / F1 columns from the count columns (voxel ones only when present)."""
 
     def f1(p, r):
         return np.where((p + r) > 0, 2 * p * r / np.where((p + r) > 0, p + r, 1), np.nan)
 
-    vp = np.array([_ratio(a, a + b) for a, b in zip(table["vox_tp"], table["vox_fp"])])
-    vr = np.array([_ratio(a, a + b) for a, b in zip(table["vox_tp"], table["vox_fn"])])
-    op = np.array([_ratio(a, a + b) for a, b in zip(table["obj_tp"], table["obj_fp"])])
-    orr = np.array([_ratio(a, a + b) for a, b in zip(table["obj_tp"], table["obj_fn"])])
-    for name, values in (
-        ("voxel_precision", vp),
-        ("voxel_recall", vr),
-        ("voxel_f1", f1(vp, vr)),
-        ("object_precision", op),
-        ("object_recall", orr),
-        ("object_f1", f1(op, orr)),
-    ):
-        table[name] = values
+    def rates(prefix):
+        tp, fp, fn = table[f"{prefix}_tp"], table[f"{prefix}_fp"], table[f"{prefix}_fn"]
+        p = np.array([_ratio(a, a + b) for a, b in zip(tp, fp)])
+        r = np.array([_ratio(a, a + b) for a, b in zip(tp, fn)])
+        return p, r, f1(p, r)
+
+    if "vox_tp" in table:
+        vp, vr, vf = rates("vox")
+        table["voxel_precision"], table["voxel_recall"], table["voxel_f1"] = vp, vr, vf
+    op, orr, of = rates("obj")
+    table["object_precision"], table["object_recall"], table["object_f1"] = op, orr, of
     return table
 
 
@@ -136,8 +140,12 @@ def pool_scores(tables):
     -------
     >>> pooled = dcvdetect.pool_scores([dcvdetect.evaluate(p, g) for p, g in cutouts])
     """
-    counts = ["vox_tp", "vox_fp", "vox_fn", "obj_tp", "obj_fp", "obj_fn", "n_gt", "n_pred"]
     first = tables[0]
+    counts = [
+        c
+        for c in ["vox_tp", "vox_fp", "vox_fn", "obj_tp", "obj_fp", "obj_fn", "n_gt", "n_pred", "n_points"]
+        if c in first
+    ]
     pooled = Table({"threshold": first["threshold"]})
     for name in counts:
         pooled[name] = np.sum([t[name] for t in tables], axis=0)
@@ -168,9 +176,133 @@ def suggest_threshold(table, model_threshold=0.8):
     threshold = float(table["threshold"][best])
     at_model = np.flatnonzero(np.isclose(table["threshold"], model_threshold))
     text = f"best object F1 {f1[best]:.3f} at threshold {threshold:g}"
-    if len(at_model):
+    if len(at_model) and f1[at_model[0]] < 0:
+        text += f" (no DCV found at the released {model_threshold:g})"
+    elif len(at_model):
         text += f" (F1 {f1[at_model[0]]:.3f} at the released {model_threshold:g})"
         if f1[best] - f1[at_model[0]] < 0.02:
             text += "; the difference is small, so keep the released threshold"
             threshold = model_threshold
     return threshold, text
+
+
+MATCH_RADIUS_NM = 40.0  # half the default point-label disk (80 nm): about one DCV radius
+
+
+def match_points(labels, points, radius_px):
+    """Pair clicks with labelled objects, one to one, nearest pairs first.
+
+    Parameters
+    ----------
+    labels : int (z, y, x) object labels (0 = background)
+    points : int (n, 3) z, y, x on the same grid
+    radius_px : a click matches an object with a voxel within this distance in the click's
+        section (0 = only an object under the click)
+
+    Returns
+    -------
+    int array (n,): the matched object id for each click, 0 for none.
+
+    Example
+    -------
+    >>> ids = match_points(instances, clicks, radius_px=5)
+    >>> (ids > 0).mean()          # share of clicks with a matching object
+    """
+    points = np.asarray(points, dtype=int).reshape(-1, 3)
+    r = int(np.ceil(radius_px))
+    candidates = []
+    _, height, width = labels.shape
+    for i, (z, y, x) in enumerate(points):
+        y0, y1, x0, x1 = max(y - r, 0), min(y + r + 1, height), max(x - r, 0), min(x + r + 1, width)
+        window = labels[z, y0:y1, x0:x1]
+        ids = np.unique(window[window > 0])
+        if not ids.size:
+            continue
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        d2 = (yy - y) ** 2 + (xx - x) ** 2
+        for obj in ids:
+            d = float(np.sqrt(d2[window == obj].min()))
+            if d <= radius_px:
+                candidates.append((d, i, int(obj)))
+    matched = np.zeros(len(points), dtype=np.int64)
+    used = set()
+    for _, i, obj in sorted(candidates):
+        if matched[i] == 0 and obj not in used:
+            matched[i] = obj
+            used.add(obj)
+    return matched
+
+
+def evaluate_points(
+    prob,
+    points,
+    region=None,
+    thresholds=DEFAULT_THRESHOLDS,
+    match_radius_nm=MATCH_RADIUS_NM,
+    xy_nm=8.0,
+):
+    """Object precision / recall of a probability map against clicked DCVs (one per DCV).
+
+    Predicted DCVs are made exactly as for evaluate() (the deployed 8 nm watershed, 50 nm
+    floor). See the module docstring for the matching rule.
+
+    Parameters
+    ----------
+    prob : uint8 (z, y, x) from predict() (or float 0-1), on the 8 nm model grid
+    points : int (n, 3) z, y, x of the clicks on the same grid (AnnotatedVolume.points)
+    region : bool, same shape: where every DCV was clicked (default everywhere)
+    thresholds : probability thresholds (0-1)
+    match_radius_nm : how far from a click a predicted DCV may lie and still match
+    xy_nm : the grid's xy voxel size
+
+    Returns
+    -------
+    Table, one row per threshold: obj_tp, obj_fp, obj_fn, n_points, n_pred,
+    object_precision, object_recall, object_f1. Pool over volumes with pool_scores().
+
+    Example
+    -------
+    >>> scores = dcvdetect.evaluate_points(prob, vol.points, region=vol.region)
+    >>> dcvdetect.suggest_threshold(scores)
+    """
+    prob = np.asarray(prob)
+    prob_f = prob.astype(np.float32) / 255.0 if prob.dtype == np.uint8 else prob.astype(np.float32)
+    points = np.asarray(points, dtype=int).reshape(-1, 3)
+    region = np.ones(prob_f.shape, dtype=bool) if region is None else np.asarray(region, dtype=bool)
+    if region.shape != prob_f.shape:
+        raise ValueError(f"region {region.shape} and prob {prob_f.shape} differ in shape")
+    if len(points):
+        keep = region[points[:, 0], points[:, 1], points[:, 2]]
+        points = points[keep]
+    radius_px = match_radius_nm / xy_nm
+    min_diameter_px = MIN_DIAMETER_PX * 8.0 / xy_nm
+    rows = []
+    for threshold in thresholds:
+        lab = kmd.pipeline_instance_labels(prob_f, threshold, xy_nm)
+        n = int(lab.max())
+        if n:
+            ids = np.arange(1, n + 1)
+            small = ids[kmd.apparent_diameters(lab, ids) < min_diameter_px]
+            if small.size:
+                lab[np.isin(lab, small)] = 0
+            sizes = np.bincount(lab.ravel(), minlength=n + 1)
+            inside = np.bincount(lab[region].ravel(), minlength=n + 1)
+            counted = np.flatnonzero((sizes > 0) & (2 * inside >= sizes))
+            counted = counted[counted > 0]
+        else:
+            counted = np.zeros(0, dtype=int)
+        matched = match_points(lab, points, radius_px) if len(points) else np.zeros(0, dtype=int)
+        tp = int((matched > 0).sum())
+        hit = set(matched[matched > 0].tolist())
+        fp = int(sum(1 for obj in counted if int(obj) not in hit))
+        rows.append(
+            dict(
+                threshold=threshold,
+                obj_tp=tp,
+                obj_fp=fp,
+                obj_fn=int(len(points) - tp),
+                n_points=int(len(points)),
+                n_pred=int(len(counted)),
+            )
+        )
+    return _add_rates(Table.from_rows(rows))
