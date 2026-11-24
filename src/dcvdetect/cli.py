@@ -4,7 +4,11 @@
     dcvdetect preview EM --voxel-size Z Y X --out check.png [--center Z Y X] [--invert]
     dcvdetect detect  EM --voxel-size Z Y X --output run.zarr [--metrics] [--mask M] ...
     dcvdetect evaluate --prob run.zarr/probability --labels LABELS [--mask M]
+    dcvdetect finetune A.zarr B.zarr ... --voxel-size Z Y X --out-dir my_model
+    dcvdetect finetune --manifest annotations.json --out-dir my_model [--dry-run]
     dcvdetect example banc                             score the BANC model on ground truth
+
+Every command that runs a model takes --model-path my_model for a fine-tuned model.
 
 EM is a zarr / N5 array path ("cutout.zarr/volumes/em"), a .npy or .tif stack, or a
 CloudVolume URL (dcvdetect[cloud]). `dcvdetect <command> -h` lists every option.
@@ -29,6 +33,11 @@ def _add_model_options(p):
     p.add_argument("--version", default="latest")
     p.add_argument("--model-name", default=None, help="exact registry name instead")
     p.add_argument("--weights", default=None, help="local weights file")
+    p.add_argument(
+        "--model-path",
+        default=None,
+        help="a model folder written by `dcvdetect finetune` (overrides the above)",
+    )
     p.add_argument("--device", default=None, help="cuda, cpu, mps (default: cuda if present)")
 
 
@@ -163,6 +172,50 @@ def parse_args(argv=None):
     )
     p.add_argument("--out", default=None, help="CSV of the scores")
 
+    p = sub.add_parser(
+        "finetune",
+        help="improve a model on your annotated EM (painted DCVs or one click per DCV)",
+        description="Fine-tune a DCV model on annotated volumes (README 'Fine-tuning on your own data'). "
+        "Give zarrs in our ground-truth layout (volumes/em, volumes/dcv_annot, optional volumes/cell_seg) as "
+        'arguments, or a JSON manifest: {"train": [{"em": ..., "labels": ... or "points": ..., '
+        '"mask": ..., "crop": [z0, z1, y0, y1, x0, x1], "voxel_size_nm": [z, y, x]}, ...], '
+        '"val": [...]}; relative paths are read from the manifest\'s folder.',
+    )
+    p.add_argument("train", nargs="*", help="training zarrs in the ground-truth layout")
+    p.add_argument(
+        "--val", nargs="+", default=None, help="validation zarrs (default: split off whole volumes)"
+    )
+    p.add_argument("--manifest", default=None, help="JSON listing train (and val) volumes")
+    p.add_argument(
+        "--voxel-size",
+        type=float,
+        nargs=3,
+        metavar=("Z", "Y", "X"),
+        default=None,
+        help="voxel size, nm, of volumes that do not give their own",
+    )
+    p.add_argument(
+        "--start",
+        default="auto",
+        help="auto (default: the released model that does best on your data), fafb, banc, none, "
+        "or a model folder",
+    )
+    p.add_argument("--out-dir", required=True, help="folder for the fine-tuned model")
+    from .parameters import FINETUNE_PARAMETERS
+
+    for parameter in FINETUNE_PARAMETERS:
+        help_text = f"{parameter.effect} Unit: {parameter.unit or '-'}. Default: {parameter.default}."
+        if parameter.type is bool:
+            p.add_argument(parameter.flag, action="store_true", help=help_text)
+        else:
+            p.add_argument(parameter.flag, type=parameter.type, default=None, help=help_text)
+    p.add_argument("--device", default=None, help="cuda, cpu, mps (default: cuda if present)")
+    p.add_argument("--name", default=None, help="the new model's name")
+    p.add_argument(
+        "--dry-run", action="store_true", help="check the inputs and print the plan; train nothing"
+    )
+    p.add_argument("--quiet", action="store_true")
+
     p = sub.add_parser("example", help="run a model on held-out ground truth and score it")
     p.add_argument("dataset", choices=["banc"])
     p.add_argument("--cutouts", nargs="+", default=["bancdcvsoma000", "bancdcvsoma040"])
@@ -181,6 +234,8 @@ def _array(path):
 def _load_model(args):
     import dcvdetect
 
+    if getattr(args, "model_path", None):
+        return dcvdetect.load_model(args.model_path, device=args.device)
     return dcvdetect.load_model(
         dataset=args.dataset,
         domain=args.domain,
@@ -376,6 +431,68 @@ def cmd_example(args):
     run_banc_ground_truth(args.cutouts, args.out_dir, device=args.device)
 
 
+def _manifest_items(path):
+    """train / val lists of a JSON manifest, with relative paths made absolute."""
+    manifest_path = Path(path)
+    data = json.loads(manifest_path.read_text())
+    base = manifest_path.parent
+    path_keys = ("em", "labels", "points", "mask")
+
+    def resolve(item):
+        if isinstance(item, str):
+            return str(base / item) if not Path(item).is_absolute() else item
+        item = dict(item)
+        for key in path_keys:
+            value = item.get(key)
+            if isinstance(value, str) and "://" not in value and not Path(value).is_absolute():
+                item[key] = str(base / value)
+        return item
+
+    if "train" not in data:
+        raise SystemExit(f"{path}: the manifest needs a 'train' list")
+    return [resolve(i) for i in data["train"]], (
+        [resolve(i) for i in data["val"]] if data.get("val") else None
+    )
+
+
+def cmd_finetune(args):
+    import dcvdetect
+
+    from .parameters import FINETUNE_PARAMETERS
+
+    train, val = list(args.train), args.val
+    if args.manifest:
+        manifest_train, manifest_val = _manifest_items(args.manifest)
+        train += manifest_train
+        val = (val or []) + (manifest_val or []) or None
+    if not train:
+        raise SystemExit("give training volumes (zarr paths) or --manifest")
+    options = {}
+    for parameter in FINETUNE_PARAMETERS:
+        value = getattr(args, parameter.name)
+        if value is not None and value is not False:
+            options[parameter.name] = value
+    start = None if args.start.lower() in ("none", "scratch") else args.start
+    result = dcvdetect.finetune(
+        train,
+        val=val,
+        start=start,
+        out_dir=args.out_dir,
+        voxel_size_nm=args.voxel_size,
+        device=args.device,
+        name=args.name,
+        dry_run=args.dry_run,
+        verbose=not args.quiet,
+        **options,
+    )
+    if args.dry_run:
+        print(json.dumps(result, indent=2, default=str))
+        print("dry run: inputs are valid; nothing was trained")
+        return
+    print(dcvdetect.format_report(result.report))
+    print(f"model written to {result.path}; use it with --model-path {result.path}")
+
+
 def cmd_check(args):
     """Open the input exactly as detect would, print what would happen, run nothing."""
     import numpy as np
@@ -383,7 +500,14 @@ def cmd_check(args):
     from .registry import select_model
     from .volume import open_volume
 
-    entry = select_model(dataset=args.dataset, domain=args.domain, version=args.version, name=args.model_name)
+    if args.model_path:
+        from .finetune import read_model_dir
+
+        entry = read_model_dir(args.model_path)[0]
+    else:
+        entry = select_model(
+            dataset=args.dataset, domain=args.domain, version=args.version, name=args.model_name
+        )
     roi = tuple(args.roi) if args.roi else None
     volume = open_volume(
         args.input,
@@ -422,6 +546,7 @@ def main(argv=None):
         "preview": cmd_preview,
         "detect": cmd_detect,
         "evaluate": cmd_evaluate,
+        "finetune": cmd_finetune,
         "example": cmd_example,
     }[args.command](args)
     return 0

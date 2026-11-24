@@ -11,30 +11,43 @@ metrics used for the published DCV tables.
     dcvs.table                                               # one row per DCV
 
 or in one call: dcvdetect.detect(em, voxel_size_nm=..., dataset="fafb").
+
+Fine-tune on your own annotations (painted DCVs or one click per DCV):
+
+    result = dcvdetect.finetune(train=[...], start="auto", out_dir="my_model")
+    model = dcvdetect.load_model("my_model")
 """
 
 from ._warnings import DCVDetectWarning
+from .annotations import AnnotatedVolume, annotated_volume, read_points, read_webknossos_nml, split_volumes
+from .finetune import FineTuneResult, finetune, format_report
 from .groundtruth import fetch_cutout, list_cutouts, load_cutout
 from .images import write_overlays
 from .model import DCVModel, load_model
 from .postprocess import PRESETS, Segmentation
 from .preview import preview
 from .registry import list_models, load_registry, select_model
-from .scoring import evaluate, pool_scores, suggest_threshold
+from .scoring import evaluate, evaluate_points, pool_scores, suggest_threshold
 from .table import Table
 from .volume import open_volume
 
 __version__ = "0.1.0"
 __all__ = [
     "PRESETS",
+    "AnnotatedVolume",
+    "FineTuneResult",
     "DCVDetectWarning",
     "DCVModel",
     "Segmentation",
     "Table",
     "__version__",
+    "annotated_volume",
     "detect",
     "evaluate",
+    "evaluate_points",
     "fetch_cutout",
+    "finetune",
+    "format_report",
     "list_cutouts",
     "list_models",
     "load_cutout",
@@ -44,7 +57,10 @@ __all__ = [
     "open_volume",
     "pool_scores",
     "preview",
+    "read_points",
+    "read_webknossos_nml",
     "select_model",
+    "split_volumes",
     "suggest_threshold",
     "write_overlays",
 ]

@@ -9,6 +9,8 @@ array order (the order of the training cutouts). `open_volume` accepts
   * a path to a zarr array or group member ("cutout.zarr/volumes/em"; "gs://..." zarr paths
     work with the optional `gcsfs`),
   * a path to an N5 dataset ("container.n5/volumes/raw"; raw or gzip blocks),
+  * a path to an HDF5 dataset ("file.h5/volumes/raw"; needs the optional h5py:
+    pip install "dcvdetect[hdf5]"),
   * a CloudVolume URL, with the optional `cloud-volume` package (pip install
     "dcvdetect[cloud]"): "precomputed://https://..." (public, e.g. BossDB open data),
     "precomputed://gs://...", "precomputed://s3://...", or CloudVolume's other protocols
@@ -171,6 +173,9 @@ def _open_array(source, mip=None):
                 raise ImportError('reading TIFF needs: pip install "dcvdetect[tiff]"') from error
             return tifffile.memmap(text) if _tiff_is_contiguous(text) else tifffile.imread(text), None
         path = Path(text)
+        h5_root = next((p for p in [path, *path.parents] if p.suffix.lower() in (".h5", ".hdf5")), None)
+        if h5_root is not None:
+            return _open_hdf5(h5_root, path.relative_to(h5_root).as_posix()), None
         n5_root = next((p for p in [path, *path.parents] if p.suffix == ".n5"), None)
         if n5_root is not None:
             return _N5Array(path), None
@@ -183,6 +188,22 @@ def _open_array(source, mip=None):
             )
         return array, None
     return source, None
+
+
+def _open_hdf5(file_path, dataset):
+    """An HDF5 dataset ("file.h5/group/dataset"), read lazily (needs the optional h5py)."""
+    try:
+        import h5py
+    except ImportError as error:
+        raise ImportError('reading HDF5 needs: pip install "dcvdetect[hdf5]"') from error
+    handle = h5py.File(file_path, "r")
+    if dataset in ("", ".") or dataset not in handle or not isinstance(handle[dataset], h5py.Dataset):
+        names: list = []
+        handle.visititems(lambda name, obj: names.append(name) if isinstance(obj, h5py.Dataset) else None)
+        raise ValueError(
+            f"give a dataset inside the HDF5 file, as {file_path}/<dataset>; it holds {names[:5]}"
+        )
+    return handle[dataset]
 
 
 def _tiff_is_contiguous(path):

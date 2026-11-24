@@ -4,6 +4,41 @@ All notable changes to dcvdetect. The format follows [Keep a Changelog](https://
 and versions follow [Semantic Versioning](https://semver.org/). Model releases are listed too:
 a new model is a minor version of the package.
 
+## [Unreleased]
+
+### Added
+- Fine-tuning on your own annotated EM: `dcvdetect.finetune()` and `dcvdetect finetune`, with KMD's
+  training recipe (loss, voxel AP and constants vendored from dcv-segmentation `train/train_v2.py` and
+  `train/utils_v2.py` into `_upstream/training.py`, hash-checked). `start="auto"` picks the released
+  model that scores best on your data; checkpoint selection on validation AP includes the start model;
+  early stopping; threshold re-tuned on held-out volumes; a before / after report. The result is a
+  model folder (`model.pt`, `dcvdetect_model.json` with parent model, sha256, data and recipe) that
+  `load_model(path)` and `--model-path` accept.
+- Point annotations (one click per DCV inside a crop) as well as painted masks:
+  `dcvdetect.annotated_volume`, `read_points` (CSV, JSON, WebKnossos `.nml` with bounding boxes as
+  crops), pseudo-labels from the start model (`dcvdetect.pointlabels`), and object scoring by point
+  matching (`dcvdetect.evaluate_points`).
+- Fine-tuning threshold rule `threshold=` / `--threshold`: `"retune"` (default, best object F1 on
+  validation), `"keep"` (the start model's), `"size"` (median predicted DCV diameter closest to the
+  painted one, KMD's rule for the released 0.8; needs painted validation) or a number. The rule
+  and value are recorded in `dcvdetect_model.json` and the report, with the size ratio at every
+  threshold (`dcvdetect.scoring.size_fidelity`, `suggest_threshold_by_size`;
+  `evaluate(..., return_diameters=True)`).
+- Optional replay of our painted soma cutouts during fine-tuning, default off: `replay="fafb"` /
+  `"banc"` / a list of cutouts, `replay_fraction=0.25`; fetched from GCS, never validated on, and
+  recorded in the model JSON; a loud warning and no replay when GCS is unavailable.
+- `training_log.csv` records training seconds; the model JSON records the GPU and its peak memory.
+- `tools/finetune_sweep.py`: the learning-curve sweep that sets the fine-tuning defaults; its
+  tables and figure in `docs/benchmarks/`.
+
+### Changed
+- Fine-tuning defaults from the measured sweep (README "How the defaults were chosen"): learning
+  rate 1e-4 (was KMD's 1e-3, which collapsed on 1-2 training cutouts; from scratch keeps 1e-3),
+  early stopping after 6 validations without improvement (was 5); 2,000 steps with a validation
+  every 200 confirmed (were guesses).
+- HDF5 input (`file.h5/dataset`, extra `hdf5`).
+- MIT licence.
+
 ## [0.1.0] - 2026-11-19
 
 ### Added

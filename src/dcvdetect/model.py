@@ -1,5 +1,8 @@
 """model.py -- a released DCV detector: load it, predict probabilities, segment DCVs, measure them."""
 
+import os
+from pathlib import Path
+
 import numpy as np
 import torch
 
@@ -502,12 +505,15 @@ def load_model(
     download=True,
     model=None,
 ):
-    """Load a released DCV detector.
+    """Load a released DCV detector, or a model you fine-tuned.
 
     Parameters
     ----------
     dataset : 'banc' or 'fafb', the connectome whose EM the model was trained on. Pick the
         one whose staining and imaging look most like your data (README "Choosing a model").
+        Or the folder (or its dcvdetect_model.json) written by dcvdetect.finetune: the
+        model is then loaded from there, with its own threshold and grid, and every other
+        argument but device is ignored.
     domain : 'soma' or 'cell'. The current release uses ONE model per dataset for both.
     version : 'latest' (default) or a version string from list_models().
     name : an exact registry name, instead of dataset / domain / version.
@@ -530,6 +536,8 @@ def load_model(
     >>> model.entry["metrics"]["cross_validation"]["voxel_precision"]
     0.8911
     """
+    if dataset not in ("banc", "fafb") and isinstance(dataset, (str, os.PathLike)) and Path(dataset).exists():
+        return load_finetuned(dataset, device=device)
     if model not in (None, "dcv", "vesiclepy"):
         raise ValueError(f"model must be None (our detectors) or 'vesiclepy', not {model!r}")
     if model == "vesiclepy":
@@ -541,3 +549,25 @@ def load_model(
     path = resolve_weights(entry, weights=weights, download=download)
     network = load_network(path, entry["architecture"], device)
     return DCVModel(entry, network, device, path)
+
+
+def load_finetuned(path, device=None):
+    """Load a model written by dcvdetect.finetune (a folder with model.pt and
+    dcvdetect_model.json). load_model(path) calls this.
+
+    Returns
+    -------
+    DCVModel; its entry carries the threshold, grid, parent model and training record.
+
+    Example
+    -------
+    >>> model = load_finetuned("my_model")
+    >>> model.entry["parent"]["name"], model.threshold
+    """
+    from .finetune import read_model_dir
+
+    entry, weights_path = read_model_dir(path)
+    device = device or default_device()
+    verified = resolve_weights(entry, weights=weights_path, download=False)
+    network = load_network(verified, entry["architecture"], device)
+    return DCVModel(entry, network, device, verified)

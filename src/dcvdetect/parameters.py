@@ -7,6 +7,10 @@ The CLI builds its flags from this list, and tools/gen_param_table.py builds the
 
 A default given as "registry:<a>.<b>" is read from each model's registry entry, so models
 can differ; any other default is the same for every model.
+
+FINETUNE_PARAMETERS are the options of dcvdetect.finetune / `dcvdetect finetune`; their
+defaults are text (fine-tuning and from-scratch defaults differ) with a source each, and
+gen_param_table.py writes them as the README's fine-tuning table.
 """
 
 from dataclasses import dataclass
@@ -22,6 +26,7 @@ class Parameter:
     when: str
     type: type = float
     choices: tuple = ()
+    source: str = ""  # where the default comes from (fine-tuning parameters)
 
     @property
     def flag(self):
@@ -185,3 +190,173 @@ def default_for(parameter, entry):
             value = value[int(key)] if isinstance(value, list) else value[key]
         return value
     return parameter.default
+
+
+KMD = "dcv-segmentation train/train_v2.py"
+FINETUNE_PARAMETERS = [
+    Parameter(
+        "iterations",
+        "finetune",
+        "2000 (fine-tune); 24000 (from scratch)",
+        "gradient steps",
+        "Training length (cosine schedule over it); the best checkpoint is kept.",
+        "Validation still rising at the end (more).",
+        int,
+        source=f"from scratch: {KMD}:161 MAX_STEPS; fine-tune: measured, docs/benchmarks/finetune_sweep.csv",
+    ),
+    Parameter(
+        "val_every",
+        "finetune",
+        "200 (fine-tune); 1200 (from scratch)",
+        "steps",
+        "Steps between validations (checkpoint choice, early stopping).",
+        "Validation is slow on CPU (raise it) or the run is short (lower it).",
+        int,
+        source=f"from scratch: {KMD}:179 VAL_EVERY_STEPS; fine-tune: 10 validations in the default length",
+    ),
+    Parameter(
+        "early_stopping",
+        "finetune",
+        "6",
+        "validations",
+        "Stop after this many validations without a better score; 0 never stops early.",
+        "Noisy validation (raise it).",
+        int,
+        source="measured: never stopped a sweep run short of its best by more than 0.005 AP "
+        "(docs/benchmarks/finetune_sweep.csv)",
+    ),
+    Parameter(
+        "threshold",
+        "finetune",
+        "retune",
+        "retune / keep / size / 0-1",
+        "The new model's threshold. retune: best object F1 on the validation volumes (may fall well "
+        "below 0.8, which makes DCVs larger); keep: the start model's; size: median predicted DCV "
+        "diameter closest to the painted one (needs painted validation); a number sets it.",
+        "You measure DCV sizes (size or keep), or you count DCVs (retune).",
+        str,
+        source="retune: dcvdetect (suggest_threshold); size: KMD's rule for the released 0.8, "
+        "dcv-segmentation eval/scripts/evaluate_model.py:811-818, eval/README.md:35-36",
+    ),
+    Parameter(
+        "replay",
+        "finetune",
+        "off",
+        "fafb / banc / cutout names",
+        "Mix our painted soma cutouts into training (fafb / banc: 8 cutouts of that dataset; or "
+        "comma-separated names). From GCS (dcvdetect[gcs] and credentials); never validated on.",
+        "The fine-tuned model must keep working on our data too, or your annotation is very small.",
+        str,
+        source="dcvdetect",
+    ),
+    Parameter(
+        "replay_fraction",
+        "finetune",
+        "0.25",
+        "share of each batch",
+        "With replay: the share of training crops drawn from our cutouts.",
+        "Your data drifts too far from ours (raise) or barely improves (lower).",
+        float,
+        source="dcvdetect",
+    ),
+    Parameter(
+        "lr",
+        "finetune",
+        "1e-4 (fine-tune); 1e-3 (from scratch)",
+        "learning rate",
+        "AdamW learning rate at the start of the cosine schedule (down to 1e-5).",
+        "The validation score falls from step 0 (lower it) or barely moves (raise it).",
+        float,
+        source=f"from scratch: {KMD}:151 LR; fine-tune: measured (1e-3 collapsed on 1-2 cutouts)",
+    ),
+    Parameter(
+        "batch_size",
+        "finetune",
+        "16 (GPU); 4 (CPU)",
+        "crops per step",
+        "Crops per gradient step. Memory and speed; small batches are noisier.",
+        "Out of GPU memory (lower).",
+        int,
+        source=f"GPU: {KMD}:148 BATCH_SIZE; CPU: dcvdetect",
+    ),
+    Parameter(
+        "seed",
+        "finetune",
+        "42",
+        "",
+        "Random seed for the split, crops and augmentation.",
+        "To check a result is not luck (try several).",
+        int,
+        source=f"{KMD}:204 SEED",
+    ),
+    Parameter(
+        "val_fraction",
+        "finetune",
+        "0.2",
+        "share of volumes",
+        "Whole volumes held out for validation when none are given (at least one).",
+        "Few volumes: give the validation volumes yourself.",
+        float,
+        source="dcvdetect",
+    ),
+    Parameter(
+        "disk_diameter_nm",
+        "finetune",
+        "80",
+        "nm",
+        "Clicks: disk painted where the start model finds no DCV.",
+        "DCVs in your data are much larger or smaller.",
+        float,
+        source="dcvdetect: BANC / FAFB median DCV diameters 62-98 nm (dcvdetect.pointlabels)",
+    ),
+    Parameter(
+        "relabel",
+        "finetune",
+        "off",
+        "",
+        "Clicks: label them again with the fine-tuned model and train once more.",
+        "The start model missed many clicked DCVs (many disks).",
+        bool,
+        source="dcvdetect",
+    ),
+    Parameter(
+        "gt_min_diameter_nm",
+        "finetune",
+        "50",
+        "nm",
+        "Painted DCVs narrower than this are set to background; 0 keeps all.",
+        "Only with a reason: it defines what a DCV is.",
+        float,
+        source="the ground truth's floor (train_v2.py:95-108)",
+    ),
+    Parameter(
+        "crop_px",
+        "finetune",
+        "320",
+        "px (8 nm grid)",
+        "Size of each training crop (multiple of 16).",
+        "Rarely; memory.",
+        int,
+        source=f"{KMD}:144 CROP_SIZE",
+    ),
+    Parameter(
+        "loss_px",
+        "finetune",
+        "256",
+        "px (8 nm grid)",
+        "Centre of the crop that is supervised (the rest is context).",
+        "Rarely; together with crop_px.",
+        int,
+        source=f"{KMD}:145 LOSS_SIZE",
+    ),
+    Parameter(
+        "num_workers",
+        "finetune",
+        "torch's choice",
+        "CPU threads",
+        "Threads torch may use on CPU.",
+        "Sharing a machine.",
+        int,
+        source="dcvdetect",
+    ),
+]

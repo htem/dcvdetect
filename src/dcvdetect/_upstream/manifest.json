@@ -191,15 +191,195 @@
       "sha256": "11c0fc85104559d770f3bab940c79b8bd56fd2d2c0f2ab9697ef999f30dc6dfd",
       "use": "verbatim"
     },
+    "train/train_v2.py::BATCH_SIZE": {
+      "lines": "148-148",
+      "module": "training",
+      "sha256": "61cbd61cd38e2fa8f63f4a3d5a41d4121725c0731989c92ec1bcf3f099d2ac63",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::CROP_SIZE": {
+      "lines": "144-144",
+      "module": "training",
+      "sha256": "b81c55b78b9464c941c11781a47db9b4a91f0ff37201683508c6cf3c7c014c1a",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::DICE_WEIGHT": {
+      "lines": "188-188",
+      "module": "training",
+      "sha256": "461b1be8bad34b8a1846b4461899dd50aa3781e9ff64e3e3cb05cc3664160e1f",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::FOCAL_ALPHA": {
+      "lines": "190-190",
+      "module": "training",
+      "sha256": "fa6a9ca126eca11451100e944d7dd4f355556cbe6da5b786faad147a7e0d7846",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::FOCAL_GAMMA": {
+      "lines": "191-191",
+      "module": "training",
+      "sha256": "f62ea45c7459414b02917bad64cd1e90a3f902eaa10ba6612216d8264ec55942",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::FOCAL_WEIGHT": {
+      "lines": "189-189",
+      "module": "training",
+      "sha256": "7972f5f3da14efb892153ef5df7dfd3cfc59ee7bbbfc79af8ca1e539bea84940",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::GRAD_CLIP": {
+      "lines": "187-187",
+      "module": "training",
+      "sha256": "a0cf2dcc24b8b78ae63b9aadd4d345b277e3679500a940eda3df0b8c7f1f1252",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::LOSS_SIZE": {
+      "lines": "145-145",
+      "module": "training",
+      "sha256": "aae90cc6b0902cc2ec5ce47aee8f40387a6faa8bdff37b9f4b922329b5cb6e97",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::LR": {
+      "lines": "151-151",
+      "module": "training",
+      "sha256": "97d7976c065d696d21d8d4a51691848f360f5e31e7dd4c2f44dcc75656d3d4fa",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::LR_MIN": {
+      "lines": "164-164",
+      "module": "training",
+      "sha256": "21d98c35f0819c7bf142eb57b4f097dd3bf644893a6adc48dad47d72214199b3",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::LR_SCHEDULE": {
+      "lines": "163-163",
+      "module": "training",
+      "sha256": "c20680fa72589d4a6c182be225acdd8de8181b879f25bea8644c81c58250e897",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::MASK_DICE_AFTER_SIGMOID": {
+      "lines": "192-192",
+      "module": "training",
+      "sha256": "b7aceb62c8859cf9fd1c7f053e5eadfaee597fee77843aeb886382f2800d5f3d",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::MAX_STEPS": {
+      "lines": "161-161",
+      "module": "training",
+      "sha256": "0409dc5dca695f6c27b5e08b1275f3fb64c964ed16283c9b67563d47b12ffd2c",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::POSITIVE_CROP_DATASETS": {
+      "lines": "129-129",
+      "module": "training",
+      "sha256": "17f5fdae0e0ee5cbe5bde530e5fa3763882284a69d738ff7c1922a1fbf722ec7",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::POS_WEIGHT": {
+      "lines": "186-186",
+      "module": "training",
+      "sha256": "31c03c06cbf197640234242460aee881bc18f85a852ff20379d55e6f89ab055a",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::SEED": {
+      "lines": "204-204",
+      "module": "training",
+      "sha256": "c341c664994ff94dd33c323076694cfc2eb2463534bc78f888436c8c16c51fd2",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::SELECT_ON": {
+      "lines": "173-173",
+      "module": "training",
+      "sha256": "469c6fc9e5c316e54503adf87935d2033b008cfdb444c282ef9006cb3f03ead3",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::VAL_EVERY_STEPS": {
+      "lines": "179-179",
+      "module": "training",
+      "sha256": "e97d8e6e00c05d11ef082cc0d9f776fc0567886d30b9beb5ada33891e017cad2",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::VAL_MARGIN": {
+      "lines": "146-146",
+      "module": "training",
+      "sha256": "910c40a0a6712b8015285b8b3230c5f7d68c60599037785267f37a1391c963b6",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::WEIGHT_DECAY": {
+      "lines": "152-152",
+      "module": "training",
+      "sha256": "437ae0e910c61f5bb7f0a7476d38c39e80e43cd4e25a1fe36b9345bc5ae3feb2",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::Z_CONTEXT": {
+      "lines": "135-135",
+      "module": "training",
+      "sha256": "1d85757c387f98ceb6ffe615dcc217dc295b995b67cc15a960c2675c2d28a646",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::get_transforms": {
+      "lines": "275-288",
+      "module": null,
+      "sha256": "f4807c09241085d20a18a507ac784247a969e4bdb1ce0aa2deb4df9168a016f0",
+      "use": "adapted (dcvdetect.finetune._augment: the same augmentations in torch)"
+    },
+    "train/train_v2.py::loss_fn": {
+      "lines": "301-306",
+      "module": "training",
+      "sha256": "877b51767c8803691713f47d9e2eabd29e27d2715c139cc7ba9fa8ae4c9e49ae",
+      "use": "verbatim"
+    },
+    "train/train_v2.py::main": {
+      "lines": "433-629",
+      "module": null,
+      "sha256": "b9ef10212d409e87fff053cf459ed3d83ddac0d849ef53025de8b801810de97b",
+      "use": "reference (AdamW, cosine schedule, checkpoint selection on validation AP)"
+    },
+    "train/train_v2.py::train_one_epoch": {
+      "lines": "309-357",
+      "module": null,
+      "sha256": "508e5d151bf5efddd2a77ad69cbf973c4643da3806ceff0dcde346edd724b7fd",
+      "use": "adapted (dcvdetect.finetune: AMP, grad clipping, centre-crop loss)"
+    },
+    "train/train_v2.py::validate": {
+      "lines": "360-430",
+      "module": null,
+      "sha256": "5ec68f34ec4ec2852e6c2cc459d333e44b8b174d37f32fad0640a1f0a255ae4f",
+      "use": "adapted (dcvdetect.finetune._validate: AP over the supervised region)"
+    },
+    "train/utils_v2.py::N_BINS": {
+      "lines": "128-128",
+      "module": "training",
+      "sha256": "2403671958ca254d45325b4a848707bdc649595c29996df2df598831a5246fe1",
+      "use": "verbatim"
+    },
     "train/utils_v2.py::Zarr2DDatasetV2": {
       "lines": "225-563",
       "module": null,
       "sha256": "148c05e5c85e3334eb4e83cc5fff494de5ca31c0f3a5e1ffce1783133eb7b9cf",
-      "use": "reference (training normalisation em/255 and z replicate padding)"
+      "use": "reference (training normalisation em/255 and z replicate padding; cell-aware crops and the 50 nm GT floor adapted in dcvdetect.finetune)"
+    },
+    "train/utils_v2.py::ap_from_histograms": {
+      "lines": "131-154",
+      "module": "training",
+      "sha256": "c22b5c8e5dbadace746a9f79dbc0af75fe1b52456466443de1477d9ee1d28f66",
+      "use": "verbatim"
+    },
+    "train/utils_v2.py::centre_crop": {
+      "lines": "119-125",
+      "module": "training",
+      "sha256": "a2e3960e5525f349bd38baca32b06928feb3897fd489b39ee6759206cb99b297",
+      "use": "verbatim"
+    },
+    "train/utils_v2.py::masked_focal_dice_loss": {
+      "lines": "160-219",
+      "module": "training",
+      "sha256": "289ee605510c7320bb60ff74274f91f436047be155921a8a4d2bbdf6b85fe37a",
+      "use": "verbatim"
     }
   },
-  "upstream_commit": "956fe743871ed4d6044cfa962975146c4ab0ba28",
+  "upstream_commit": "48ccec5c7ab0a2d8f1b606e31f16f4a3ce6afcf7",
   "upstream_dirty": false,
   "upstream_repo": "https://github.com/htem/dcv-segmentation",
-  "vendored_on": "2026-11-19"
+  "vendored_on": "2026-11-20"
 }
