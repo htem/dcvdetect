@@ -6,26 +6,100 @@ version: 0.1.0
 date-released: 2026-11-19
 repository-code: "https://github.com/htem/dcvdetect"
 authors:
-  - given-names: Kevin
+  - given-names: Kevin M.
     family-names: Delgado
   - given-names: Alexander Shakeel
     family-names: Bates
+  - given-names: Wei-Chung Allen
+    family-names: Lee
 preferred-citation:
   type: article
-  title: "TODO: the DCV paper (preprint and journal reference when published)"
+  title: "Organization of dense core vesicles across brain-and-cord connectomes"
+  year: 2026
   authors:
-    - given-names: Kevin
+    - given-names: Yervand
+      family-names: Azatian
+    - given-names: Kevin M.
       family-names: Delgado
+    - given-names: Stephan
+      family-names: Gerhard
+    - given-names: Theresa H.
+      family-names: McKim
+    - given-names: Farzaan
+      family-names: Salman
+    - given-names: Zeyu
+      family-names: Chang
+    - given-names: Joel
+      family-names: Shin
+    - given-names: Diego
+      family-names: Anastassatos
+    - given-names: Selina
+      family-names: Chen
+    - given-names: Wayan
+      family-names: Gauthey
+    - given-names: Erika
+      family-names: Yacharn
+    - given-names: Jenna
+      family-names: Joroff
+    - given-names: Enxi
+      family-names: Xue
+    - given-names: Hannah
+      family-names: Somhegyi
+    - given-names: Rosalinda
+      family-names: Maggio
+    - given-names: Gregory S.X.E.
+      family-names: Jefferis
+    - given-names: Meet
+      family-names: Zandawala
     - given-names: Alexander Shakeel
       family-names: Bates
-  notes: "Placeholder until the paper is public; the full author list goes here."
+    - given-names: Wei-Chung Allen
+      family-names: Lee
+  notes: "Preprint; the bioRxiv and journal references are added when public."
 references:
   - type: dataset
     title: "Dense core vesicle detections and ground truth for FAFB and BANC"
     doi: "10.7910/DVN/AJTJKJ"
     repository: "https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/AJTJKJ"
     authors:
-      - name: "TODO: the deposit's authors"
+      - given-names: Yervand
+        family-names: Azatian
+      - given-names: Kevin M.
+        family-names: Delgado
+      - given-names: Stephan
+        family-names: Gerhard
+      - given-names: Theresa H.
+        family-names: McKim
+      - given-names: Farzaan
+        family-names: Salman
+      - given-names: Zeyu
+        family-names: Chang
+      - given-names: Joel
+        family-names: Shin
+      - given-names: Diego
+        family-names: Anastassatos
+      - given-names: Selina
+        family-names: Chen
+      - given-names: Wayan
+        family-names: Gauthey
+      - given-names: Erika
+        family-names: Yacharn
+      - given-names: Jenna
+        family-names: Joroff
+      - given-names: Enxi
+        family-names: Xue
+      - given-names: Hannah
+        family-names: Somhegyi
+      - given-names: Rosalinda
+        family-names: Maggio
+      - given-names: Gregory S.X.E.
+        family-names: Jefferis
+      - given-names: Meet
+        family-names: Zandawala
+      - given-names: Alexander Shakeel
+        family-names: Bates
+      - given-names: Wei-Chung Allen
+        family-names: Lee
     notes: "Harvard Dataverse deposit; draft until published."
   - type: article
     title: "A complete electron microscopy volume of the brain of adult Drosophila melanogaster"

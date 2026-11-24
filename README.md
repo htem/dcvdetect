@@ -108,8 +108,8 @@ The cutouts are read from `gs://brain-and-nerve-cord_exports/dcv/ground_truth/`,
 public: you need Google **Application Default Credentials** for an account the bucket is shared
 with (`gcloud auth application-default login`), and `dcvdetect[gcs]`. The same cutouts will be in
 the Harvard Dataverse deposit [doi:10.7910/DVN/AJTJKJ](https://doi.org/10.7910/DVN/AJTJKJ) once it
-is published; the source is one switch (`DCVDETECT_GT_SOURCE=gcs|dataverse`, Dataverse still a
-TODO).
+is published; the source will be one switch (`DCVDETECT_GT_SOURCE=gcs|dataverse`); the Dataverse reader is
+written once the cutouts are uploaded.
 
 Output (CPU, 2026-11-19):
 
@@ -508,10 +508,10 @@ marks.
 
 ## Cite
 
-- **The paper:** TODO, the DCV paper (author list as published), preprint and journal reference when public.
+- **The paper:** Azatian Y, Delgado KM, Gerhard S, McKim TH, Salman F, Chang Z, Shin J, Anastassatos D, Chen S, Gauthey W, Yacharn E, Joroff J, Xue E, Somhegyi H, Maggio R, Jefferis GSXE, Zandawala M, Bates AS, Lee W-CA (2026). Organization of dense core vesicles across brain-and-cord connectomes. Preprint; the bioRxiv and journal references are added here when public.
 - **The data:** Dense core vesicle detections and ground truth, Harvard Dataverse,
   [doi:10.7910/DVN/AJTJKJ](https://doi.org/10.7910/DVN/AJTJKJ) (draft until published).
-- **The software:** Delgado K, Bates AS. dcvdetect, version 0.1.0 (2026),
+- **The software:** Delgado KM, Bates AS, Lee W-CA. dcvdetect, version 0.1.0 (2026),
   https://github.com/htem/dcvdetect. `CITATION.cff` has the machine-readable form.
 
 Please also cite the connectome you work with (below).
@@ -530,10 +530,11 @@ al.); [Shapely](https://shapely.readthedocs.io); [WebKnossos](https://webknossos
 al. 2017, Nature Methods) for annotation; [BossDB](https://bossdb.org) (Hider et al. 2022, eLife)
 for hosting BANC EM; [uv](https://docs.astral.sh/uv/).
 
-**People.** DCV ground-truth annotation was organized by Y.A., K.M.D., R.M., M.Z. and S.G., and
-conducted by F.S., J.J., E.Y., E.X., Z.C., J.S., D.A., S.C. and W.G. (the paper's author
-contributions); Minsu Kim did initial work on annotations and ground truth, and Paul L. Tang and
-Emily Ye helped with additional annotation. TODO (ASB): full names for the initials.
+**People.** DCV ground-truth annotation was organized by Yervand Azatian, Kevin M. Delgado,
+Rosalinda Maggio, Meet Zandawala and Stephan Gerhard, and conducted by Farzaan Salman, Jenna Joroff,
+Erika Yacharn, Enxi Xue, Zeyu Chang, Joel Shin, Diego Anastassatos, Selina Chen and Wayan Gauthey
+(the paper's author contributions); Minsu Kim did initial work on annotations and ground truth, and
+Paul L. Tang and Emily Ye helped with additional annotation.
 
 **Data and ideas.** FAFB (Zheng et al. 2018, Cell) and FlyWire (Dorkenwald et al. 2024, Nature);
 BANC (Bates et al. 2026, Nature; BANC EM on BossDB); the painted ground truth in htem/dcv-gt.

@@ -11,6 +11,7 @@ requires-python = ">=3.10"
 authors = [
     { name = "Kevin Delgado" },
     { name = "Alexander Shakeel Bates" },
+    { name = "Wei-Chung Allen Lee" },
 ]
 # Licence: to be decided by ASB and KMD. No licence is granted until then.
 classifiers = [
