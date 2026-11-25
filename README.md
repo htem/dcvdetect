@@ -937,7 +937,7 @@ are not a speed ratio. Accuracy has not been compared on the same folds.
 
 ## Cite
 
-- **The paper:** Azatian Y, Delgado KM, Gerhard S, McKim TH, Salman F, Chang Z, Shin J, Anastassatos D, Chen S, Gauthey W, Yacharn E, Joroff J, Xue E, Somhegyi H, Maggio R, Jefferis GSXE, Zandawala M, Bates AS, Lee W-CA (2026). Organization of dense core vesicles across brain-and-cord connectomes. Preprint; the bioRxiv and journal references are added here when public.
+- **The paper:** Azatian Y, Delgado KM, Gerhard S, McKim TH, Salman F, Chang Z, Shin J, Anastassatos D, Chen S, Gauthey W, Yacharn E, Joroff J, Xue E, Somhegyi H, Maggio R, Pettit N, Jefferis GSXE, Zandawala M, Bates AS, Lee W-CA (2026). Dense core vesicles map neuropeptide signaling across the fly brain-and-cord. Preprint; the bioRxiv and journal references are added here when public.
 - **The data:** Dense core vesicle detections and ground truth, Harvard Dataverse,
   [doi:10.7910/DVN/AJTJKJ](https://doi.org/10.7910/DVN/AJTJKJ) (draft until published).
 - **The software:** Delgado KM, Bates AS, Lee W-CA. dcvdetect, version 0.1.0 (2026),

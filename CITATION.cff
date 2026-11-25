@@ -15,7 +15,7 @@ authors:
     family-names: Lee
 preferred-citation:
   type: article
-  title: "Organization of dense core vesicles across brain-and-cord connectomes"
+  title: "Dense core vesicles map neuropeptide signaling across the fly brain-and-cord"
   year: 2026
   authors:
     - given-names: Yervand
@@ -48,6 +48,8 @@ preferred-citation:
       family-names: Somhegyi
     - given-names: Rosalinda
       family-names: Maggio
+    - given-names: Noah
+      family-names: Pettit
     - given-names: Gregory S.X.E.
       family-names: Jefferis
     - given-names: Meet
@@ -93,6 +95,8 @@ references:
         family-names: Somhegyi
       - given-names: Rosalinda
         family-names: Maggio
+      - given-names: Noah
+        family-names: Pettit
       - given-names: Gregory S.X.E.
         family-names: Jefferis
       - given-names: Meet
