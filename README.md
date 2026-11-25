@@ -935,6 +935,17 @@ in 150 s of training, 252 s for the whole `finetune` call; one run each from FAF
 are the costs of one run of each recipe; the step counts, batch sizes and data differ, so they
 are not a speed ratio. Accuracy has not been compared on the same folds.
 
+## Related resources
+
+dcvdetect is one of four resources from the DCV paper. The detections it reproduces, and the annotated ground truth it was trained on, are in the Dataverse deposit.
+
+| Resource | What it holds | Where |
+|---|---|---|
+| `drosophila_dense_core_vesicles` | Code for the paper: the analysis (`dcv_analysis`), the ground-truth tooling (`dcv_gt`) and detector training (`dcv_segmentation`) | [GitHub](https://github.com/htem/drosophila_dense_core_vesicles); Zenodo DOI on release |
+| `dcvdetect` (this one) | Python package that runs the trained DCV detectors on new EM and fine-tunes them on new annotations | [GitHub](https://github.com/htem/dcvdetect); Zenodo DOI on release |
+| DCV data deposit | Every detection, per-neuron scores, ground truth, detector weights, volumes and the paper's tables | Harvard Dataverse, [doi:10.7910/DVN/AJTJKJ](https://doi.org/10.7910/DVN/AJTJKJ) |
+| `drosophila_neuropeptides` | Neuropeptide expression per cell type from the literature, the paper's neuropeptide ground truth | [GitHub](https://github.com/flyconnectome/drosophila_neuropeptides); Zenodo [doi:10.5281/zenodo.20818144](https://doi.org/10.5281/zenodo.20818144) |
+
 ## Cite
 
 - **The paper:** Azatian Y, Delgado KM, Gerhard S, McKim TH, Salman F, Chang Z, Shin J, Anastassatos D, Chen S, Gauthey W, Yacharn E, Joroff J, Xue E, Somhegyi H, Maggio R, Pettit N, Jefferis GSXE, Zandawala M, Bates AS, Lee W-CA (2026). Dense core vesicles map neuropeptide signaling across the fly brain-and-cord. Preprint; the bioRxiv and journal references are added here when public.
