@@ -9,10 +9,16 @@ repository-code: "https://github.com/htem/dcvdetect"
 authors:
   - given-names: Kevin M.
     family-names: Delgado
+    orcid: "https://orcid.org/0009-0006-7504-0826"
+    affiliation: "Department of Neurobiology, Harvard Medical School, Boston, MA, USA"
   - given-names: Alexander Shakeel
     family-names: Bates
+    orcid: "https://orcid.org/0000-0002-1195-0445"
+    affiliation: "Department of Neurobiology, Harvard Medical School, Boston, MA, USA"
   - given-names: Wei-Chung Allen
     family-names: Lee
+    orcid: "https://orcid.org/0000-0002-4618-295X"
+    affiliation: "Department of Neurobiology, Harvard Medical School, Boston, MA, USA"
 preferred-citation:
   type: article
   title: "Dense core vesicles map neuropeptide signaling across the fly brain-and-cord"
@@ -60,7 +66,7 @@ preferred-citation:
       family-names: Lee
   notes: "Preprint; the bioRxiv and journal references are added when public."
 references:
-  - type: dataset
+  - type: data
     title: "Dense core vesicle detections and ground truth for FAFB and BANC"
     doi: "10.7910/DVN/AJTJKJ"
     repository: "https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/AJTJKJ"

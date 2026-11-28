@@ -1,0 +1,71 @@
+{
+  "title": "dcvdetect: dense core vesicle detection in fly electron microscopy",
+  "description": "dcvdetect detects dense core vesicles (DCVs) in electron microscopy (EM) of the Drosophila nervous system, with the trained models used for the FAFB (whole adult brain) and BANC (brain and nerve cord) connectomes, and can be fine-tuned on new annotated EM. It produced the DCV detections behind the paper \"Dense core vesicles map neuropeptide signaling across the fly brain-and-cord\" (Azatian, Delgado et al., 2026), deposited on Harvard Dataverse (doi:10.7910/DVN/AJTJKJ). The analysis code for the paper is at https://github.com/htem/drosophila_dense_core_vesicles.",
+  "upload_type": "software",
+  "license": "MIT",
+  "access_right": "open",
+  "creators": [
+    {
+      "name": "Delgado, Kevin M.",
+      "orcid": "0009-0006-7504-0826",
+      "affiliation": "Department of Neurobiology, Harvard Medical School, Boston, MA, USA"
+    },
+    {
+      "name": "Bates, Alexander Shakeel",
+      "orcid": "0000-0002-1195-0445",
+      "affiliation": "Department of Neurobiology, Harvard Medical School, Boston, MA, USA"
+    },
+    {
+      "name": "Lee, Wei-Chung Allen",
+      "orcid": "0000-0002-4618-295X",
+      "affiliation": "Department of Neurobiology, Harvard Medical School, Boston, MA, USA"
+    }
+  ],
+  "keywords": [
+    "Drosophila",
+    "dense core vesicles",
+    "electron microscopy",
+    "connectomics",
+    "deep learning",
+    "segmentation",
+    "FAFB",
+    "BANC"
+  ],
+  "related_identifiers": [
+    {
+      "relation": "isSupplementTo",
+      "identifier": "10.1101/BIORXIV-DOI-PLACEHOLDER-DCV-PAPER",
+      "resource_type": "publication-preprint"
+    },
+    {
+      "relation": "isSourceOf",
+      "identifier": "10.7910/DVN/AJTJKJ",
+      "resource_type": "dataset"
+    },
+    {
+      "relation": "isReferencedBy",
+      "identifier": "https://github.com/htem/drosophila_dense_core_vesicles",
+      "resource_type": "software"
+    },
+    {
+      "relation": "references",
+      "identifier": "10.1016/j.cell.2018.06.019",
+      "resource_type": "publication-article"
+    },
+    {
+      "relation": "references",
+      "identifier": "10.1038/s41586-024-07558-y",
+      "resource_type": "publication-article"
+    },
+    {
+      "relation": "references",
+      "identifier": "10.1038/s41586-026-10735-w",
+      "resource_type": "publication-article"
+    },
+    {
+      "relation": "references",
+      "identifier": "10.1371/journal.pcbi.1013499",
+      "resource_type": "publication-article"
+    }
+  ]
+}
