@@ -2,14 +2,18 @@ cff-version: 1.2.0
 message: "If you use dcvdetect, please cite the paper and the data deposit below, and this software."
 title: "dcvdetect: dense core vesicle detection in fly electron microscopy"
 type: software
-version: 0.1.0
+version: 1.0.0
 license: MIT
-date-released: 2026-11-19
+date-released: 2026-11-28
 repository-code: "https://github.com/htem/dcvdetect"
 authors:
   - given-names: Kevin M.
     family-names: Delgado
     orcid: "https://orcid.org/0009-0006-7504-0826"
+    affiliation: "Department of Neurobiology, Harvard Medical School, Boston, MA, USA"
+  - given-names: Yervand
+    family-names: Azatian
+    orcid: "https://orcid.org/0000-0001-7424-8533"
     affiliation: "Department of Neurobiology, Harvard Medical School, Boston, MA, USA"
   - given-names: Alexander Shakeel
     family-names: Bates
@@ -18,7 +22,7 @@ authors:
   - given-names: Wei-Chung Allen
     family-names: Lee
     orcid: "https://orcid.org/0000-0002-4618-295X"
-    affiliation: "Department of Neurobiology, Harvard Medical School, Boston, MA, USA"
+    affiliation: "Department of Neurobiology, Harvard Medical School, Boston, MA, USA; F.M. Kirby Neurobiology Center, Boston Children's Hospital, Harvard Medical School, Boston, MA, USA"
 preferred-citation:
   type: article
   title: "Dense core vesicles map neuropeptide signaling across the fly brain-and-cord"
@@ -36,12 +40,12 @@ preferred-citation:
       family-names: Salman
     - given-names: Zeyu
       family-names: Chang
-    - given-names: Joel
-      family-names: Shin
     - given-names: Diego
       family-names: Anastassatos
     - given-names: Selina
       family-names: Chen
+    - given-names: Joel
+      family-names: Shin
     - given-names: Wayan
       family-names: Gauthey
     - given-names: Erika
@@ -50,12 +54,8 @@ preferred-citation:
       family-names: Joroff
     - given-names: Enxi
       family-names: Xue
-    - given-names: Hannah
-      family-names: Somhegyi
     - given-names: Rosalinda
       family-names: Maggio
-    - given-names: Noah
-      family-names: Pettit
     - given-names: Gregory S.X.E.
       family-names: Jefferis
     - given-names: Meet
@@ -83,12 +83,12 @@ references:
         family-names: Salman
       - given-names: Zeyu
         family-names: Chang
-      - given-names: Joel
-        family-names: Shin
       - given-names: Diego
         family-names: Anastassatos
       - given-names: Selina
         family-names: Chen
+      - given-names: Joel
+        family-names: Shin
       - given-names: Wayan
         family-names: Gauthey
       - given-names: Erika
@@ -97,12 +97,8 @@ references:
         family-names: Joroff
       - given-names: Enxi
         family-names: Xue
-      - given-names: Hannah
-        family-names: Somhegyi
       - given-names: Rosalinda
         family-names: Maggio
-      - given-names: Noah
-        family-names: Pettit
       - given-names: Gregory S.X.E.
         family-names: Jefferis
       - given-names: Meet

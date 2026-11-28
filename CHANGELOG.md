@@ -6,6 +6,13 @@ a new model is a minor version of the package.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-28
+
+The first release archived on Zenodo. It adds fine-tuning of the released detectors on your own
+annotated EM (painted masks or one click per DCV) to the 0.1.0 detectors, inference and metrics;
+the `dcv-fafb-v2` and `dcv-banc-v2` models are unchanged. Software authors: Kevin M. Delgado,
+Yervand Azatian, Alexander Shakeel Bates, Wei-Chung Allen Lee.
+
 ### Added
 - Fine-tuning on your own annotated EM: `dcvdetect.finetune()` and `dcvdetect finetune`, with KMD's
   training recipe (loss, voxel AP and constants vendored from dcv-segmentation `train/train_v2.py` and
