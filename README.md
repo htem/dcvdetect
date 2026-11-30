@@ -951,9 +951,9 @@ dcvdetect is one of four resources from the DCV paper. The detections it reprodu
 
 ## Cite
 
-- **The paper:** Azatian Y, Delgado KM, Gerhard S, McKim TH, Salman F, Chang Z, Anastassatos D, Chen S, Shin J, Gauthey W, Yacharn E, Joroff J, Xue E, Maggio R, Jefferis GSXE, Zandawala M, Bates AS, Lee W-CA (2026). Dense core vesicles map neuropeptide signaling across the fly brain-and-cord. Preprint; the bioRxiv and journal references are added here when public.
+- **The paper:** Azatian Y, Delgado KM, Gerhard S, McKim TH, Salman F, Chang Z, Anastassatos D, Chen S, Shin J, Gauthey W, Yacharn E, Joroff J, Xue E, Maggio R, Jefferis GSXE, Zandawala M, Bates AS, Lee W-CA (2026). Dense core vesicles map neuropeptide signaling across the fly brain-and-cord. bioRxiv, [doi:10.1101/2026.11.30.770294](https://doi.org/10.1101/2026.11.30.770294).
 - **The data:** Dense core vesicle detections and ground truth, Harvard Dataverse,
-  [doi:10.7910/DVN/AJTJKJ](https://doi.org/10.7910/DVN/AJTJKJ) (draft until published).
+  [doi:10.7910/DVN/AJTJKJ](https://doi.org/10.7910/DVN/AJTJKJ).
 - **The software:** Delgado KM, Azatian Y, Bates AS, Lee W-CA. dcvdetect, version 1.0.0 (2026),
   https://github.com/htem/dcvdetect. `CITATION.cff` has the machine-readable form.
 
