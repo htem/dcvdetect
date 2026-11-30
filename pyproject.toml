@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dcvdetect"
-version = "0.1.0"
+version = "1.0.0"
 description = "Detect and measure dense core vesicles (DCVs) in fly electron microscopy with the FAFB and BANC DCV models"
 readme = "README.md"
 requires-python = ">=3.10"

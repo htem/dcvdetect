@@ -31,7 +31,7 @@ from .scoring import evaluate, evaluate_points, pool_scores, suggest_threshold
 from .table import Table
 from .volume import open_volume
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"
 __all__ = [
     "PRESETS",
     "AnnotatedVolume",

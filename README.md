@@ -11,7 +11,8 @@ the FAFB and BANC connectomes, with exactly the inference, instance segmentation
 metrics used for the published DCV tables. You can run it on our ground truth, on the public
 connectome EM, or on your own data.
 
-Authors: **Kevin Delgado** and **Alexander Shakeel Bates**. Licence: MIT ([LICENSE](LICENSE));
+Authors: **Kevin M. Delgado**, **Yervand Azatian**, **Alexander Shakeel Bates** and
+**Wei-Chung Allen Lee**. Licence: MIT ([LICENSE](LICENSE));
 the repository stays private until publication. Vendored third-party code (VesiclePy, PyTorch
 Connectomics, both MIT) keeps its own notices in `LICENSES/`.
 
@@ -456,6 +457,8 @@ loadable by version. Pin a model in your analysis: `load_model("banc", version="
 `dcv-banc-v2.pt` `a9affcd8...`, and `dcv-fafb-v2-cvf0.pt` `f4b3cc18...` (the FAFB
 cross-validation fold-0 model, used only by the regression test). Full hashes and source
 checkpoints are in `src/dcvdetect/models.json`.
+
+**Licence.** The code and the released model weights (`dcv-fafb-v2`, `dcv-banc-v2`) are distributed under the MIT licence; the EM data they were trained on keep their own licences (FAFB: CC BY-NC 4.0, from its source; BANC: its data licence).
 
 **Exactness.** dcvdetect reproduces KMD's evaluation exactly: on FAFB cutout `dcvsoma51` the
 fold-0 model gives voxel precision / recall **0.9139 / 0.8129** and object precision / recall
@@ -948,10 +951,10 @@ dcvdetect is one of four resources from the DCV paper. The detections it reprodu
 
 ## Cite
 
-- **The paper:** Azatian Y, Delgado KM, Gerhard S, McKim TH, Salman F, Chang Z, Shin J, Anastassatos D, Chen S, Gauthey W, Yacharn E, Joroff J, Xue E, Somhegyi H, Maggio R, Pettit N, Jefferis GSXE, Zandawala M, Bates AS, Lee W-CA (2026). Dense core vesicles map neuropeptide signaling across the fly brain-and-cord. Preprint; the bioRxiv and journal references are added here when public.
+- **The paper:** Azatian Y, Delgado KM, Gerhard S, McKim TH, Salman F, Chang Z, Anastassatos D, Chen S, Shin J, Gauthey W, Yacharn E, Joroff J, Xue E, Maggio R, Jefferis GSXE, Zandawala M, Bates AS, Lee W-CA (2026). Dense core vesicles map neuropeptide signaling across the fly brain-and-cord. Preprint; the bioRxiv and journal references are added here when public.
 - **The data:** Dense core vesicle detections and ground truth, Harvard Dataverse,
   [doi:10.7910/DVN/AJTJKJ](https://doi.org/10.7910/DVN/AJTJKJ) (draft until published).
-- **The software:** Delgado KM, Bates AS, Lee W-CA. dcvdetect, version 0.1.0 (2026),
+- **The software:** Delgado KM, Azatian Y, Bates AS, Lee W-CA. dcvdetect, version 1.0.0 (2026),
   https://github.com/htem/dcvdetect. `CITATION.cff` has the machine-readable form.
 
 Please also cite the connectome you work with (below).
