@@ -10,7 +10,7 @@ can differ; any other default is the same for every model.
 
 FINETUNE_PARAMETERS are the options of dcvdetect.finetune / `dcvdetect finetune`; their
 defaults are text (fine-tuning and from-scratch defaults differ) with a source each, and
-gen_param_table.py writes them as the README's fine-tuning table.
+gen_param_table.py writes them as the fine-tuning table of docs/finetuning.md.
 """
 
 from dataclasses import dataclass

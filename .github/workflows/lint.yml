@@ -24,5 +24,5 @@ jobs:
         run: |
           uv sync --all-extras
           uv run mypy
-      - name: README parameters table is current
+      - name: parameters tables (README, docs/finetuning.md) are current
         run: uv run python tools/gen_param_table.py --check

@@ -9,7 +9,7 @@
         out_dir="my_model")
     model = dcvdetect.load_model("my_model")          # detect / segment / measure as usual
 
-What happens, in order (README "Fine-tuning on your own data" has the reasons):
+What happens, in order (docs/finetuning.md has the reasons):
 
   1. every volume is checked and put on the model grid (dcvdetect.annotations); volumes are
      split into training and validation by whole volume, never by section;
@@ -75,8 +75,8 @@ SELECTION_THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9)  # point-mode checkpoint select
 GT_MIN_DIAMETER_NM = 50.0  # the ground truth's floor (train_v2.py MIN_GT_DIAMETER_PX, 6.25 px at 8 nm)
 
 # Fine-tuning defaults that KMD's recipe does not set (it trains from scratch), measured by
-# the learning-curve sweep in docs/benchmarks/ (tools/finetune_sweep.py; README "How the
-# defaults were chosen"); each is a parameter.
+# the learning-curve sweep in docs/benchmarks/ (tools/finetune_sweep.py; docs/finetuning.md,
+# "How the defaults were chosen"); each is a parameter.
 FINETUNE_ITERATIONS = 2000  # the slowest scenario's median AP reaches 98% of its plateau by 1,800
 FINETUNE_VAL_EVERY = 200  # 10 validations within the default length
 EARLY_STOPPING = 6  # validations without improvement: never stopped a sweep run short of its best by > 0.005

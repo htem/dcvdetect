@@ -5,8 +5,8 @@ each with n = 1, 2, 5, 10 painted training cutouts and 3 seeds (the seed draws t
 cutouts, nested: n = 2 contains n = 1, ..., and seeds the training). Validation is 4 fixed
 cutouts of the target dataset, never trained on. The start model was trained on the OTHER
 dataset, so every target cutout is new to it. Runs are long (6,000 steps), validate every 100
-steps and never stop early, so the whole curve is seen. README "How the defaults were chosen"
-reads the result.
+steps and never stop early, so the whole curve is seen. docs/finetuning.md, "How the
+defaults were chosen", reads the result.
 
     # one run (one cluster GPU job per run)
     python tools/finetune_sweep.py run --target banc --n 5 --seed 1 \\

@@ -6,6 +6,12 @@ a new model is a minor version of the package.
 
 ## [Unreleased]
 
+### Changed
+- README shortened. The full example transcripts moved to `docs/walkthrough.md`, the fine-tuning
+  detail (annotation kinds, inputs, steps, recipe, options table, how the defaults were chosen) to
+  `docs/finetuning.md` and the two worked fine-tuning examples to `docs/finetuning-examples.md`.
+  `tools/gen_param_table.py` now writes the fine-tuning options table in `docs/finetuning.md`.
+
 ### Added
 - Optional triage step on detected DCVs: `dcvdetect triage RUN EM` and `dcvdetect.load_triage()`,
   `TriageModel.call()`, `dcvdetect.triage()`. The triage network of one connectome scores each DCV
