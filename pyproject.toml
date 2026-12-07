@@ -57,8 +57,8 @@ dev = [{ include-group = "test" }, { include-group = "lint" }, "pre-commit>=3"]
 packages = ["src/dcvdetect"]
 
 [tool.hatch.build.targets.sdist]
-# no weights, data or pictures beyond the README's in the sdist
-exclude = ["/tests/data/*.zarr", "/*.pt", "/.github", "/docs/*.png"]
+# no weights, data, EM crops or pictures beyond the README's in the sdist
+exclude = ["/tests/data/*.zarr", "/tests/data/*.npz", "/*.pt", "/.github", "/docs/*.png"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"
