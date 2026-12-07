@@ -6,6 +6,18 @@ a new model is a minor version of the package.
 
 ## [Unreleased]
 
+### Added
+- Optional triage step on detected DCVs: `dcvdetect triage RUN EM` and `dcvdetect.load_triage()`,
+  `TriageModel.call()`, `dcvdetect.triage()`. The triage network of one connectome scores each DCV
+  from a 256 nm EM crop and adds `p_np`, `p_nonnp`, `p_ser`, `p_oa`, `triage_call`, `np_dcv` and
+  `triage_ok` to the DCV table; `np_dcv` is the paper's per-DCV neuropeptide call (enriched for
+  neuropeptide DCVs, not a pure set). Models `dcv-triage-banc-v1` and `dcv-triage-fafb-v1`, each the
+  mean of three networks, with the paper's thresholds; a model refuses the other dataset's EM or
+  detections unless `--allow-other-dataset` is given. Registry `src/dcvdetect/triage_models.json`;
+  weights from a local zip or folder (the Dataverse download URL is pending the upload of
+  `dcv_triage_checkpoints.zip`). `tests/test_triage_regression.py` checks the forward pass against
+  the paper's stored probabilities for 50 DCVs per connectome. README "Triage", `docs/triage.md`.
+
 ## [1.0.0] - 2026-11-28
 
 The first release archived on Zenodo. It adds fine-tuning of the released detectors on your own

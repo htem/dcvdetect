@@ -4,6 +4,7 @@
     dcvdetect preview EM --voxel-size Z Y X --out check.png [--center Z Y X] [--invert]
     dcvdetect detect  EM --voxel-size Z Y X --output run.zarr [--metrics] [--mask M] ...
     dcvdetect evaluate --prob run.zarr/probability --labels LABELS [--mask M]
+    dcvdetect triage  run.zarr EM --dataset banc [--weights W] [--threshold T]
     dcvdetect finetune A.zarr B.zarr ... --voxel-size Z Y X --out-dir my_model
     dcvdetect finetune --manifest annotations.json --out-dir my_model [--dry-run]
     dcvdetect example banc                             score the BANC model on ground truth
@@ -151,6 +152,49 @@ def parse_args(argv=None):
     p.add_argument(
         "--restart", action="store_true", help="discard a previous run in --output instead of resuming it"
     )
+    p.add_argument("--verbose", action="store_true")
+
+    p = sub.add_parser(
+        "triage",
+        help="optional: call which detected DCVs look neuropeptidergic (BANC and FAFB only)",
+        description="Score every DCV of a `dcvdetect detect` output with the triage network of one "
+        "connectome and add p_np, p_nonnp, p_ser, p_oa, triage_call, np_dcv and triage_ok to its DCV "
+        "table (README 'Triage'). np_dcv marks DCVs enriched for neuropeptide content, not a pure set. "
+        "The BANC and FAFB models are separate and not interchangeable.",
+    )
+    p.add_argument("run", help="the output directory of `dcvdetect detect` (labels, dcvs table)")
+    p.add_argument("input", help="the EM the DCVs were detected in (as given to detect)")
+    p.add_argument(
+        "--voxel-size",
+        type=float,
+        nargs=3,
+        metavar=("Z", "Y", "X"),
+        default=None,
+        help="EM voxel size, nm (default: the one recorded by detect)",
+    )
+    p.add_argument("--mip", type=int, default=None, help="CloudVolume mip (default: the one detect used)")
+    p.add_argument(
+        "--dataset",
+        choices=["banc", "fafb"],
+        default=None,
+        help="triage model: BANC or FAFB (default: the dataset of the detector that made the run)",
+    )
+    p.add_argument(
+        "--weights",
+        default=None,
+        help="folder with the triage .pt files, or dcv_triage_checkpoints.zip from the Dataverse deposit",
+    )
+    p.add_argument(
+        "--threshold", type=float, default=None, help="threshold on p_np, 0-1 (default: the model's)"
+    )
+    p.add_argument(
+        "--allow-other-dataset",
+        action="store_true",
+        help="run a model on EM or detections of the other dataset anyway (not validated; warns)",
+    )
+    p.add_argument("--invert", action="store_true", help="the EM has bright membranes (as for detect)")
+    p.add_argument("--out", default=None, help="table to write (default: the run's dcvs table, in place)")
+    p.add_argument("--device", default=None, help="cuda, cpu, mps (default: cuda if present)")
     p.add_argument("--verbose", action="store_true")
 
     p = sub.add_parser("evaluate", help="score a probability map against painted DCV labels")
@@ -394,6 +438,87 @@ def cmd_detect(args):
     print(f"{len(result.table)} DCVs; outputs in {output}")
 
 
+def _read_table(path):
+    """A dcvs table written by detect (CSV or Parquet), as a Table."""
+    import csv
+
+    from .table import Table
+
+    path = Path(path)
+    if path.suffix == ".parquet":
+        import pyarrow.parquet as pq
+
+        table = pq.read_table(path)
+        return Table({name: table[name].to_numpy(zero_copy_only=False) for name in table.column_names})
+    with open(path, newline="") as handle:
+        rows = list(csv.reader(handle))
+    names, columns = rows[0], list(zip(*rows[1:])) if len(rows) > 1 else [() for _ in rows[0]]
+
+    def convert(values):
+        for kind in (np.int64, np.float64):
+            try:
+                return np.array([kind(v) if v != "" else np.nan for v in values], dtype=kind)
+            except ValueError:
+                continue
+        if set(values) <= {"True", "False"}:
+            return np.array([v == "True" for v in values])
+        return np.array(values, dtype=str)
+
+    return Table({name: convert(values) for name, values in zip(names, columns)})
+
+
+def cmd_triage(args):
+    """dcvdetect triage: the NP-DCV call for the DCVs of a detect output."""
+    import zarr
+
+    import dcvdetect
+
+    run = Path(args.run)
+    provenance_path = run / "dcvdetect.json"
+    if not provenance_path.exists():
+        raise SystemExit(f"{run} has no dcvdetect.json; give the --output directory of `dcvdetect detect`")
+    provenance = json.loads(provenance_path.read_text())
+    table_path = next((run / f"dcvs{s}" for s in (".parquet", ".csv") if (run / f"dcvs{s}").exists()), None)
+    if table_path is None:
+        raise SystemExit(f"{run} has no dcvs.csv or dcvs.parquet")
+    try:
+        detected_with = dcvdetect.select_model(name=provenance.get("model"))["dataset"]
+    except KeyError:
+        detected_with = None
+    dataset = args.dataset or detected_with
+    if dataset not in ("banc", "fafb"):
+        raise SystemExit("the run does not say which detector made it; choose --dataset banc or fafb")
+    model = dcvdetect.load_triage(dataset, weights=args.weights, device=args.device)
+    print(model, file=sys.stderr)
+    try:
+        called = model.call(
+            _read_table(table_path),
+            args.input,
+            zarr.open_array(store=str(run / "labels"), mode="r"),
+            voxel_size_nm=args.voxel_size or provenance.get("source_voxel_size_nm"),
+            roi=provenance.get("roi_source_voxels"),
+            mip=args.mip if args.mip is not None else provenance.get("mip"),
+            detected_with=detected_with,
+            threshold=args.threshold,
+            allow_other_dataset=args.allow_other_dataset,
+            invert=args.invert,
+            verbose=args.verbose,
+        )
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    out = Path(args.out) if args.out else table_path
+    called.to_parquet(out) if out.suffix == ".parquet" else called.to_csv(out)
+    record = dict(model.provenance(args.threshold), input=str(args.input), run=str(run), table=str(out))
+    record["command"] = " ".join(sys.argv)
+    record["n_dcvs"], record["n_np_dcv"] = len(called), int(called["np_dcv"].sum())
+    record["n_not_scored"] = int((~called["triage_ok"]).sum())
+    (run / "dcvdetect_triage.json").write_text(json.dumps(record, indent=2, default=str) + "\n")
+    print(
+        f"{record['n_np_dcv']} of {len(called)} DCVs called NP-DCV (p_np >= "
+        f"{record['threshold_p_np']:.4f}); {record['n_not_scored']} not scored; wrote {out}"
+    )
+
+
 def cmd_evaluate(args):
     import numpy as np
 
@@ -546,6 +671,7 @@ def main(argv=None):
         "preview": cmd_preview,
         "detect": cmd_detect,
         "evaluate": cmd_evaluate,
+        "triage": cmd_triage,
         "finetune": cmd_finetune,
         "example": cmd_example,
     }[args.command](args)

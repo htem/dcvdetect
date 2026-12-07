@@ -29,6 +29,7 @@ from .preview import preview
 from .registry import list_models, load_registry, select_model
 from .scoring import evaluate, evaluate_points, pool_scores, suggest_threshold
 from .table import Table
+from .triage import TriageModel, list_triage_models, load_triage, select_triage_model, triage
 from .volume import open_volume
 
 __version__ = "1.0.0"
@@ -40,6 +41,7 @@ __all__ = [
     "DCVModel",
     "Segmentation",
     "Table",
+    "TriageModel",
     "__version__",
     "annotated_volume",
     "detect",
@@ -50,9 +52,11 @@ __all__ = [
     "format_report",
     "list_cutouts",
     "list_models",
+    "list_triage_models",
     "load_cutout",
     "load_model",
     "load_registry",
+    "load_triage",
     "measure",
     "open_volume",
     "pool_scores",
@@ -60,8 +64,10 @@ __all__ = [
     "read_points",
     "read_webknossos_nml",
     "select_model",
+    "select_triage_model",
     "split_volumes",
     "suggest_threshold",
+    "triage",
     "write_overlays",
 ]
 

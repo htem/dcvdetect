@@ -24,7 +24,8 @@ made by `tools/make_logo.py`.
 [Example: BANC ground truth](#example-the-banc-model-on-banc-ground-truth) ·
 [Walkthrough: your own data (BANC EM from BossDB)](#walkthrough-your-own-data-banc-em-from-bossdb) ·
 [Choosing a model](#choosing-a-model) · [Own data](#own-data-what-to-check) ·
-[Outputs](#outputs) · [Metrics](#metrics) · [Tuning](#tuning) · [Parameters](#parameters) ·
+[Outputs](#outputs) · [Metrics](#metrics) ·
+[Triage: neuropeptide DCVs](#triage-which-dcvs-look-neuropeptidergic) · [Tuning](#tuning) · [Parameters](#parameters) ·
 [Third-party models](#third-party-models) · [Models and versions](#models-and-versions) · [What counts as a DCV](#what-counts-as-a-dcv) ·
 [Making more ground truth](#making-more-ground-truth) ·
 [Fine-tuning on your own data](#fine-tuning-on-your-own-data) · [Cite](#cite) ·
@@ -292,7 +293,7 @@ scores are for somata; whole-cell scores are on validation cutouts (see [models]
 |---|---|
 | `probability` | uint8 zarr (z, y, x) on the 8 nm grid; probability = value / 255 |
 | `labels` | uint32 zarr: one id per DCV, on the instance grid (16 nm for `production`, 8 nm for `evaluation`) |
-| `dcvs.csv` | one row per DCV (below) |
+| `dcvs.csv` | one row per DCV (below); `dcvdetect triage` adds its columns here ([Triage](#triage-which-dcvs-look-neuropeptidergic)) |
 | `dcv_sections.csv` | with `--metrics`: one row per 2D section of each DCV ([Metrics](#metrics)) |
 | `overlays/*.png` | the busiest crops with DCV outlines, for a check by eye |
 | `dcvdetect.json` | provenance: dcvdetect version, model, weights sha256, every parameter, input, ROI, resampling (also in the zarr attributes) |
@@ -342,6 +343,67 @@ dcv-segmentation `inference/pipeline/SUBPIXEL_METRICS.md`.
 
 Not included: the exports' cell attribution columns (`root_id`, `purity`, `encl_*`), which need
 the connectome segmentation; use `segmentation=` for your own.
+
+## Triage: which DCVs look neuropeptidergic
+
+An optional second step, run on detected DCVs. The triage network looks at one 256 nm EM crop of
+each DCV and gives four probabilities: neuropeptidergic (`p_np`), non-neuropeptidergic (`p_nonnp`),
+serotonin-type (`p_ser`) and octopamine-type (`p_oa`). A DCV with `p_np` at or above the model's
+threshold is called an NP-DCV (`np_dcv`); the others take the most probable of the three other
+classes (`triage_call`). This is the per-DCV neuropeptide call of the DCV paper.
+
+```bash
+dcvdetect detect my_em.zarr/raw --voxel-size 45 4 4 --dataset banc --domain cell --output run.zarr
+dcvdetect triage run.zarr my_em.zarr/raw --dataset banc --weights dcv_triage_checkpoints.zip
+```
+
+`triage` reads the run's `labels` and `dcvs` table, cuts the crops from the EM, and writes the table
+back with seven more columns; `dcvdetect_triage.json` records the model, the weights and the
+threshold. `--out` writes another file instead; `--threshold` changes the threshold on `p_np`.
+
+```python
+import dcvdetect
+
+prob, dcvs = dcvdetect.detect(em, voxel_size_nm=(45, 4, 4), dataset="banc", domain="cell")
+triage = dcvdetect.load_triage("banc", weights="dcv_triage_checkpoints.zip")
+called = triage.call(dcvs.table, em, dcvs.labels, voxel_size_nm=(45, 4, 4), detected_with="banc")
+called["np_dcv"].mean()  # share of DCVs called neuropeptidergic
+```
+
+| column | what | unit |
+|---|---|---|
+| `p_np`, `p_nonnp`, `p_ser`, `p_oa` | class probabilities, the mean over the model's three networks; they sum to 1 | 0-1 |
+| `triage_call` | `np` when `p_np` >= threshold, else the most probable of `nonnp`, `ser`, `oa`; empty when the DCV could not be scored | |
+| `np_dcv` | `triage_call == "np"`: the NP-DCV call | bool |
+| `triage_ok` | False when the DCV could not be scored (no mask near its centroid, or blank EM) | bool |
+
+| model | EM it needs | threshold on `p_np` | held-out AUC, np / nonnp / ser / oa | trained on |
+|---|---|---|---|---|
+| `dcv-triage-banc-v1` | BANC, 4 nm pixels | 0.192 | 0.73 / 0.79 / 0.68 / 0.79 | 158,212 DCVs of 703 cell types |
+| `dcv-triage-fafb-v1` | FAFB, 8 nm pixels | 0.167 | 0.72 / 0.74 / 0.75 / 0.85 | 101,280 DCVs of 508 cell types |
+
+**What the call means.** The networks were trained on DCVs of cell types of known status
+(protein-level neuropeptide evidence; DCV-poor; verified serotonin; verified octopamine), and every
+DCV carries its cell type's label. Neurons with known neuropeptides hold mostly, but not only,
+neuropeptide DCVs, so `np_dcv` is **enriched** for neuropeptide DCVs and is not a pure set. The
+threshold keeps 80% of held-out DCVs of known neuropeptidergic cell types (5 folds by cell type;
+74-84% per fold in BANC, 68-87% in FAFB). Read shares over many DCVs (a neuron, a cell type), not
+single calls.
+
+**Where it is valid.** On the two fly connectomes only. There is one model per connectome, and they
+are not interchangeable, because the staining of the two datasets differs: `triage` stops with an
+error when the BANC model meets FAFB detections or 8 nm EM (and the reverse), unless you pass
+`--allow-other-dataset` (`allow_other_dataset=True`), which warns that the calls are not validated.
+The BANC model reads the EM at 4 nm, so give it the 4 nm EM, not an 8 nm mip. Use the default
+`production` preset for detection: the networks were trained on masks from its 16 nm labels.
+
+**Weights.** `dcv_triage_checkpoints.zip` in the Dataverse deposit
+([doi:10.7910/DVN/AJTJKJ](https://doi.org/10.7910/DVN/AJTJKJ), `dcv_detections/models/`): three
+networks per connectome (seeds 42, 1, 2; 45 MB each). Give the zip, or a folder with the `.pt`
+files, as `--weights` / `weights=`, or put the files in `$DCVDETECT_WEIGHTS`. The automatic download
+is switched on when the file is in the published deposit (`archive.url` in
+`src/dcvdetect/triage_models.json`). The input and the exactness check are described in
+[docs/triage.md](docs/triage.md).
 
 ## Tuning
 

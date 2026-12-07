@@ -1,0 +1,237 @@
+{
+  "schema_version": 1,
+  "about": "Released triage models (dcvdetect.triage): the per-DCV neuropeptide call run on detected DCVs. One entry per connectome; each is the mean of the networks of its seeds.",
+  "archive": {
+    "doi": "doi:10.7910/DVN/AJTJKJ",
+    "file": "dcv_detections/models/dcv_triage_checkpoints.zip",
+    "md5": "0d152bf4d299428d554c6e2715938b39",
+    "size_bytes": 268548753,
+    "url": null,
+    "url_status": "PENDING: the zip is not yet in the Dataverse deposit. After the upload, set url to https://dataverse.harvard.edu/api/access/datafile/<file id> (this is the only place to change).",
+    "sha256": "d2327be9f8225fa2dcbff3a5040f8c94b4ef7da4bd9c87f9c36bb4ca822bcc3b"
+  },
+  "models": [
+    {
+      "name": "dcv-triage-banc-v1",
+      "dataset": "banc",
+      "version": "1.0.0",
+      "release_date": "2026-11-24",
+      "description": "BANC triage: ResNet-18 on a 256 nm EM crop of one DCV, four classes (np, nonnp, ser, oa); mean of 3 networks",
+      "meaning": "np_dcv marks DCVs enriched for neuropeptide content, not a pure set; validated on BANC EM only",
+      "classes": [
+        "np",
+        "nonnp",
+        "ser",
+        "oa"
+      ],
+      "seeds": [
+        42,
+        1,
+        2
+      ],
+      "threshold": 0.19194179773330688,
+      "threshold_rationale": "the p_np that keeps 80% of held-out DCVs of cell types with protein-level neuropeptide evidence (5 folds by cell type)",
+      "em_xy_nm": 4.0,
+      "section_nm": 45.0,
+      "input": {
+        "grid_nm": 4.0,
+        "field_px": 96,
+        "crop_px": 64,
+        "em": "BANC 4 nm EM, uint8, one section",
+        "mask": "the DCV's own instance from the detector's 16 nm labels; 4 nm px i maps to label px (i + 1) // 4",
+        "normalisation": "EM / 255 over the 95th percentile of the Gaussian-blurred EM (sigma 3 px) outside the own mask dilated 6 px, minus 1, inside the dilated mask; -1 outside"
+      },
+      "architecture": {
+        "class": "ResNet-18, 3 x 3 stride-1 stem, no max-pool",
+        "in_channels": 1,
+        "out_classes": 4,
+        "dropout": 0.5,
+        "parameters": 11169732
+      },
+      "training": {
+        "cell_types": {
+          "np": 106,
+          "nonnp": 542,
+          "ser": 24,
+          "oa": 31
+        },
+        "dcvs": {
+          "np": 52571,
+          "nonnp": 51319,
+          "ser": 27626,
+          "oa": 26696
+        },
+        "steps": 17000,
+        "labels": "every DCV carries its cell type's class: np, protein-level neuropeptide evidence; nonnp, DCV-poor cell types; ser and oa, verified serotonin and octopamine cell types",
+        "n_dcvs": 158212,
+        "n_cell_types": 703,
+        "recipe": {
+          "batch": 256,
+          "lr": 0.0003,
+          "wd": 0.001,
+          "dropout": 0.5,
+          "label_smooth": 0.05,
+          "aug_shift": 4,
+          "aug_contrast": 0.15,
+          "aug_bright": 0.08,
+          "aug_noise": 0.05
+        }
+      },
+      "validation": {
+        "scheme": "5 folds by cell type; each DCV scored by a network that never saw its cell type",
+        "heldout_auc_one_vs_rest": {
+          "np": 0.73,
+          "nonnp": 0.79,
+          "ser": 0.68,
+          "oa": 0.79
+        },
+        "np_retention_at_threshold": 0.8,
+        "np_retention_by_fold": [
+          0.74,
+          0.84
+        ],
+        "heldout_auc_one_vs_rest_exact": {
+          "np": 0.735,
+          "nonnp": 0.7898,
+          "ser": 0.6788,
+          "oa": 0.7876
+        },
+        "n_heldout_dcvs": 158212,
+        "n_heldout_cell_types": 703
+      },
+      "weights": {
+        "members": [
+          {
+            "seed": 42,
+            "filename": "dcv-triage-banc-v1-s42.pt",
+            "sha256": "e728a82f28f566249774495e07a5500a0f8e88d7acbaa09c768d609055e4323a",
+            "size_bytes": 44755744
+          },
+          {
+            "seed": 1,
+            "filename": "dcv-triage-banc-v1-s1.pt",
+            "sha256": "3468f1a2bb268f4aa6219441d7b10bd08ec501a243a6bac71d3fe48eae2eaef6",
+            "size_bytes": 44755554
+          },
+          {
+            "seed": 2,
+            "filename": "dcv-triage-banc-v1-s2.pt",
+            "sha256": "52b9392a9f3ec53b56bb79aa75dac3e7515aa3b30457de5de7eb82b72ace338e",
+            "size_bytes": 44755554
+          }
+        ]
+      }
+    },
+    {
+      "name": "dcv-triage-fafb-v1",
+      "dataset": "fafb",
+      "version": "1.0.0",
+      "release_date": "2026-11-24",
+      "description": "FAFB triage: ResNet-18 on a 256 nm EM crop of one DCV, four classes (np, nonnp, ser, oa); mean of 3 networks",
+      "meaning": "np_dcv marks DCVs enriched for neuropeptide content, not a pure set; validated on FAFB EM only",
+      "classes": [
+        "np",
+        "nonnp",
+        "ser",
+        "oa"
+      ],
+      "seeds": [
+        42,
+        1,
+        2
+      ],
+      "threshold": 0.166676864027977,
+      "threshold_rationale": "the p_np that keeps 80% of held-out DCVs of cell types with protein-level neuropeptide evidence (5 folds by cell type)",
+      "em_xy_nm": 8.0,
+      "section_nm": 40.0,
+      "input": {
+        "grid_nm": 4.0,
+        "field_px": 96,
+        "crop_px": 64,
+        "em": "FAFB 8 nm EM (FlyWire frame), uint8, one section, each pixel repeated twice onto the 4 nm grid",
+        "mask": "the DCV's own instance from the detector's 16 nm labels; 4 nm px i maps to label px (i + 1) // 4",
+        "normalisation": "EM / 255 over the 95th percentile of the Gaussian-blurred EM (sigma 3 px) outside the own mask dilated 6 px, minus 1, inside the dilated mask; -1 outside"
+      },
+      "architecture": {
+        "class": "ResNet-18, 3 x 3 stride-1 stem, no max-pool",
+        "in_channels": 1,
+        "out_classes": 4,
+        "dropout": 0.5,
+        "parameters": 11169732
+      },
+      "training": {
+        "cell_types": {
+          "np": 74,
+          "nonnp": 393,
+          "ser": 25,
+          "oa": 16
+        },
+        "dcvs": {
+          "np": 28928,
+          "nonnp": 28501,
+          "ser": 29261,
+          "oa": 14590
+        },
+        "steps": 5000,
+        "labels": "every DCV carries its cell type's class: np, protein-level neuropeptide evidence; nonnp, DCV-poor cell types; ser and oa, verified serotonin and octopamine cell types",
+        "n_dcvs": 101280,
+        "n_cell_types": 508,
+        "recipe": {
+          "batch": 256,
+          "lr": 0.0003,
+          "wd": 0.001,
+          "dropout": 0.5,
+          "label_smooth": 0.05,
+          "aug_shift": 4,
+          "aug_contrast": 0.15,
+          "aug_bright": 0.08,
+          "aug_noise": 0.05
+        }
+      },
+      "validation": {
+        "scheme": "5 folds by cell type; each DCV scored by a network that never saw its cell type",
+        "heldout_auc_one_vs_rest": {
+          "np": 0.72,
+          "nonnp": 0.74,
+          "ser": 0.75,
+          "oa": 0.85
+        },
+        "np_retention_at_threshold": 0.8,
+        "np_retention_by_fold": [
+          0.68,
+          0.87
+        ],
+        "heldout_auc_one_vs_rest_exact": {
+          "np": 0.7214,
+          "nonnp": 0.7445,
+          "ser": 0.746,
+          "oa": 0.8497
+        },
+        "n_heldout_dcvs": 101280,
+        "n_heldout_cell_types": 508
+      },
+      "weights": {
+        "members": [
+          {
+            "seed": 42,
+            "filename": "dcv-triage-fafb-v1-s42.pt",
+            "sha256": "07f68a6b782fc48501985e19d7cf18bc7acb67b51c1f2258bbb038da7e569148",
+            "size_bytes": 44755744
+          },
+          {
+            "seed": 1,
+            "filename": "dcv-triage-fafb-v1-s1.pt",
+            "sha256": "317d5bf1e99cf49396e84f9d25f8d89ec8f9ad74819a11d9e4860bfde70e7c59",
+            "size_bytes": 44755554
+          },
+          {
+            "seed": 2,
+            "filename": "dcv-triage-fafb-v1-s2.pt",
+            "sha256": "a16d17c104f41455c7b506c09ee4dd9dd36a20cfaba103048dbb2e91d6f818a0",
+            "size_bytes": 44755554
+          }
+        ]
+      }
+    }
+  ]
+}
