@@ -34,6 +34,7 @@ import json
 import os
 import shutil
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from collections import OrderedDict
@@ -145,8 +146,20 @@ def _download_archive(entry: dict[str, Any], destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     request = urllib.request.Request(url, headers={"User-Agent": "dcvdetect"})
     with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as tmp:
-        with urllib.request.urlopen(request, timeout=600) as response:
-            shutil.copyfileobj(response, tmp)
+        try:
+            with urllib.request.urlopen(request, timeout=600) as response:
+                shutil.copyfileobj(response, tmp)
+        except urllib.error.HTTPError as error:
+            # the deposit version that holds the zip is not public until it is published
+            Path(tmp.name).unlink(missing_ok=True)
+            if error.code not in (401, 403, 404):
+                raise
+            raise FileNotFoundError(
+                f"the weights of {entry['name']} are not downloadable yet: {url} answered HTTP {error.code} "
+                f"({archive['file']} of the Dataverse deposit {archive['doi']}; the version that holds it "
+                "may not be published). Give a local copy with weights= (a folder with the .pt files, or "
+                "the zip), or put the files in $DCVDETECT_WEIGHTS"
+            ) from error
     Path(tmp.name).replace(destination)
 
 

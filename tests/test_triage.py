@@ -173,8 +173,15 @@ def test_weights_from_a_folder_or_the_zip(tmp_path, monkeypatch):
     monkeypatch.setenv("DCVDETECT_CACHE", str(tmp_path / "cache"))
     monkeypatch.delenv("DCVDETECT_WEIGHTS", raising=False)
     entry = T.select_triage_model("banc")
+
+    # the archive URL before its deposit version is published; no network here
+    def refused(request, timeout=None):
+        raise T.urllib.error.HTTPError(request.full_url, 403, "Forbidden", None, None)
+
+    monkeypatch.setattr(T.urllib.request, "urlopen", refused)
     with pytest.raises(FileNotFoundError, match="not downloadable yet"):
         T.resolve_triage_weights(entry)
+    assert not list((tmp_path / "cache").rglob("tmp*"))
     _write_weights(tmp_path / "w" / "banc", entry)
     with pytest.warns(dcvdetect.DCVDetectWarning, match="sha256"):
         model = dcvdetect.load_triage("banc", weights=tmp_path / "w", device="cpu")

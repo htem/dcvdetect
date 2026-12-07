@@ -6,8 +6,8 @@
     "file": "dcv_detections/models/dcv_triage_checkpoints.zip",
     "md5": "0d152bf4d299428d554c6e2715938b39",
     "size_bytes": 268548753,
-    "url": null,
-    "url_status": "PENDING: the zip is not yet in the Dataverse deposit. After the upload, set url to https://dataverse.harvard.edu/api/access/datafile/<file id> (this is the only place to change).",
+    "url": "https://dataverse.harvard.edu/api/access/datafile/14523897",
+    "url_status": "The zip is in the draft of version 2.0 of the deposit. The URL resolves for everyone once that version is published; until then give a local copy with weights=.",
     "sha256": "d2327be9f8225fa2dcbff3a5040f8c94b4ef7da4bd9c87f9c36bb4ca822bcc3b"
   },
   "models": [
