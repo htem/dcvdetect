@@ -152,6 +152,7 @@ def _download_archive(entry: dict[str, Any], destination: Path) -> None:
         except urllib.error.HTTPError as error:
             # the deposit version that holds the zip is not public until it is published
             Path(tmp.name).unlink(missing_ok=True)
+            error.close()  # the refused response still holds its socket
             if error.code not in (401, 403, 404):
                 raise
             raise FileNotFoundError(
