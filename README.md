@@ -61,8 +61,9 @@ uv pip install "dcvdetect[cloud,tiff] @ git+https://github.com/htem/dcvdetect"  
   `uv pip install --no-sources -e ".[all]"`. `--no-sources` is needed because the repository's
   `tool.uv.sources` pins torch to the CPU index for CI.
 - **Weights.** The model weights (8 MB each) download on first use from this repository's GitHub
-  release into `~/.cache/dcvdetect` (`$DCVDETECT_CACHE`) and are checked by sha256. The download
-  uses `$GITHUB_TOKEN`, `$GH_TOKEN` or `gh auth token` when there is one, and is anonymous
+  release into `~/.cache/dcvdetect` (`$DCVDETECT_CACHE`) and are checked by sha256. The repository
+  is public and the download needs no account. It sends `$GITHUB_TOKEN`, `$GH_TOKEN` or
+  `gh auth token` when there is one, which only raises GitHub's API rate limit, and is anonymous
   otherwise. Offline: put the files in a folder and set `DCVDETECT_WEIGHTS=/that/folder`, or pass
   `weights="file.pt"`.
 
@@ -502,7 +503,7 @@ checks both.
 ## What counts as a DCV
 
 What we painted as a DCV, from the paper's Methods ("DCV ground truth and detection"), its
-annotation guide (**Supplemental Information 1**) and **Figure S1** (panels a-c and g, h: the
+annotation guide (**Methods S1**) and **Figure S1** (panels a-c and g, h: the
 ground truth and the dense-core check):
 
 A DCV is a vesicle at least 50 nm across, bounded by an electron-dense membrane, whose lumen holds

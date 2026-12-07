@@ -7,7 +7,7 @@
                        gt_min_diameter_px); the GCS copy holds the unfiltered painting, so
                        with it that test skips and only the metrics test runs.
   weights              dcv-fafb-v2-cvf0 and dcv-fafb-v2, from the cache, $DCVDETECT_WEIGHTS
-                       or the GitHub release (needs a GitHub token while the repo is private)
+                       or the GitHub release (public; a GitHub token is optional)
 
 Skipped, with the reason, when either is missing.
 """
