@@ -1,6 +1,6 @@
 """Fine-tune a fly DCV model on another lab's data: VesiclePy's Hydra EM.
 
-README section "Example: fine-tuning on Hydra (VesiclePy data)". Our released models were
+docs/finetuning-examples.md, "Fine-tuning on Hydra (VesiclePy data)". Our released models were
 trained on chemically fixed fly brain (FAFB 40 nm, BANC 45 nm sections) and do not transfer to
 the high-pressure-frozen Hydra vulgaris EM that VesiclePy ships (30 x 8 x 8 nm). This script
 fine-tunes one on half of VesiclePy's 7-13 volume and tests it on the other half and on
@@ -279,7 +279,7 @@ def main():
             out_dir=out / "model",
             iterations=args.iterations,
             val_every=args.val_every,
-            # The README numbers were made at lr 1e-3, the default before the
+            # The documented numbers were made at lr 1e-3, the default before the
             # learning-curve sweep set 1e-4; pinned so this script reproduces them.
             lr=1e-3,
             device=args.device,

@@ -1,11 +1,11 @@
-"""gen_param_table.py -- write the README "Parameters" table from the code and the registry.
+"""gen_param_table.py -- write the parameter tables from the code and the registry.
 
-The table sits between <!-- parameters:start --> and <!-- parameters:end --> in README.md;
-the fine-tuning table (dcvdetect.parameters.FINETUNE_PARAMETERS) between
-<!-- finetune-parameters:start --> and <!-- finetune-parameters:end -->.
+The "Parameters" table sits between <!-- parameters:start --> and <!-- parameters:end --> in
+README.md; the fine-tuning table (dcvdetect.parameters.FINETUNE_PARAMETERS) between
+<!-- finetune-parameters:start --> and <!-- finetune-parameters:end --> in docs/finetuning.md.
 
-    python tools/gen_param_table.py           # rewrite the table
-    python tools/gen_param_table.py --check   # exit 1 if the README table is stale
+    python tools/gen_param_table.py           # rewrite the tables
+    python tools/gen_param_table.py --check   # exit 1 if a table is stale
 """
 
 import argparse
@@ -16,6 +16,7 @@ from dcvdetect.parameters import FINETUNE_PARAMETERS, PARAMETERS, default_for
 from dcvdetect.registry import select_model
 
 README = Path(__file__).resolve().parents[1] / "README.md"
+FINETUNE_DOC = Path(__file__).resolve().parents[1] / "docs" / "finetuning.md"
 START, END = "<!-- parameters:start -->", "<!-- parameters:end -->"
 FT_START, FT_END = "<!-- finetune-parameters:start -->", "<!-- finetune-parameters:end -->"
 COLUMNS = [("banc", "soma"), ("banc", "cell"), ("fafb", "soma"), ("fafb", "cell")]
@@ -67,9 +68,9 @@ def finetune_table():
     return "\n".join(lines)
 
 
-def _replace(text, start, end, body):
+def _replace(text, start, end, body, name):
     if start not in text or end not in text:
-        sys.exit(f"README.md lacks the {start} / {end} markers")
+        sys.exit(f"{name} lacks the {start} / {end} markers")
     head, rest = text.split(start, 1)
     _, tail = rest.split(end, 1)
     return f"{head}{start}\n{body}\n{end}{tail}"
@@ -79,16 +80,25 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    text = README.read_text()
-    new = _replace(text, START, END, table())
-    new = _replace(new, FT_START, FT_END, finetune_table())
+    pages = [
+        (README, START, END, table()),
+        (FINETUNE_DOC, FT_START, FT_END, finetune_table()),
+    ]
+    stale = []
+    for path, start, end, body in pages:
+        text = path.read_text()
+        new = _replace(text, start, end, body, path.name)
+        if new == text:
+            continue
+        stale.append(path.name)
+        if not args.check:
+            path.write_text(new)
     if args.check:
-        if new != text:
-            sys.exit("README parameters tables are stale: run python tools/gen_param_table.py")
-        print("README parameters tables are up to date")
+        if stale:
+            sys.exit(f"stale parameters tables in {', '.join(stale)}: run python tools/gen_param_table.py")
+        print("parameters tables are up to date")
         return
-    README.write_text(new)
-    print("wrote the parameters tables in README.md")
+    print("wrote the parameters tables in README.md and docs/finetuning.md")
 
 
 if __name__ == "__main__":
