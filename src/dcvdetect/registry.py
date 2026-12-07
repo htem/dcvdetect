@@ -9,8 +9,9 @@ Weights are found in this order, and the first that exists is used:
   1. an explicit path given by the caller (weights=...);
   2. $DCVDETECT_WEIGHTS/<filename>, a directory you fill yourself (offline machines);
   3. ~/.cache/dcvdetect/<filename> (or $DCVDETECT_CACHE), filled by a previous download;
-  4. a download from the GitHub release named in the entry. The repository is private for
-     now, so the download authenticates with $GITHUB_TOKEN / $GH_TOKEN or `gh auth token`.
+  4. a download from the GitHub release named in the entry. The repository is public, so
+     the download works anonymously; a token ($GITHUB_TOKEN / $GH_TOKEN or `gh auth token`)
+     is optional, is sent when there is one, and only raises GitHub's API rate limit.
 Every file's sha256 is checked against the registry before it is used.
 """
 
@@ -148,7 +149,7 @@ def _github_token():
 
 
 def _download_release_asset(entry, destination):
-    """Download one release asset to destination. Uses the GitHub API so private repos work."""
+    """Download one release asset to destination through the GitHub API, with a token if there is one."""
     weights = entry["weights"]
     repo, tag, filename = weights.get("repo", RELEASE_REPO), weights["release_tag"], weights["filename"]
     token = _github_token()
@@ -157,8 +158,9 @@ def _download_release_asset(entry, destination):
         headers["Authorization"] = f"Bearer {token}"
     else:
         warn(
-            "no GitHub token found ($GITHUB_TOKEN, $GH_TOKEN or `gh auth token`); trying an "
-            "anonymous download, which fails while the repository is private"
+            "no GitHub token found ($GITHUB_TOKEN, $GH_TOKEN or `gh auth token`); downloading "
+            "anonymously, which works for this public repository but shares GitHub's lower "
+            "rate limit for unauthenticated API requests"
         )
     # find the asset id of this file in the release, then fetch it as a binary stream
     request = urllib.request.Request(

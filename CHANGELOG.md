@@ -7,6 +7,9 @@ a new model is a minor version of the package.
 ## [Unreleased]
 
 ### Changed
+- The annotation guide is cited as Methods S1 of the paper (was Supplemental Information 1), and
+  the weights-download docstring, warning and README say that the repository is public: release
+  assets download anonymously and a GitHub token is optional (it only raises the API rate limit).
 - README shortened. The full example transcripts moved to `docs/walkthrough.md`, the fine-tuning
   detail (annotation kinds, inputs, steps, recipe, options table, how the defaults were chosen) to
   `docs/finetuning.md` and the two worked fine-tuning examples to `docs/finetuning-examples.md`.
