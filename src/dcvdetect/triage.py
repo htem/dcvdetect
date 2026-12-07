@@ -126,12 +126,17 @@ def _extract_members(archive: Path, members: list[dict[str, Any]], destination: 
             filename = member["filename"]
             if filename not in names:
                 raise FileNotFoundError(f"{archive} holds no {filename}")
-            with (
-                zf.open(names[filename]) as src,
-                tempfile.NamedTemporaryFile(dir=destination, delete=False) as tmp,
-            ):
-                shutil.copyfileobj(src, tmp)
-            Path(tmp.name).replace(destination / filename)
+            with tempfile.NamedTemporaryFile(dir=destination, delete=False) as tmp:
+                partial = Path(tmp.name)
+            # the partial file is closed before it is written, moved or removed: Windows refuses
+            # to delete or replace a file that any handle still holds
+            try:
+                with zf.open(names[filename]) as src, open(partial, "wb") as out:
+                    shutil.copyfileobj(src, out)
+                partial.replace(destination / filename)
+            except BaseException:
+                partial.unlink(missing_ok=True)
+                raise
 
 
 def _download_archive(entry: dict[str, Any], destination: Path) -> None:
@@ -146,22 +151,28 @@ def _download_archive(entry: dict[str, Any], destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     request = urllib.request.Request(url, headers={"User-Agent": "dcvdetect"})
     with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as tmp:
-        try:
-            with urllib.request.urlopen(request, timeout=600) as response:
-                shutil.copyfileobj(response, tmp)
-        except urllib.error.HTTPError as error:
-            # the deposit version that holds the zip is not public until it is published
-            Path(tmp.name).unlink(missing_ok=True)
-            error.close()  # the refused response still holds its socket
-            if error.code not in (401, 403, 404):
-                raise
-            raise FileNotFoundError(
-                f"the weights of {entry['name']} are not downloadable yet: {url} answered HTTP {error.code} "
-                f"({archive['file']} of the Dataverse deposit {archive['doi']}; the version that holds it "
-                "may not be published). Give a local copy with weights= (a folder with the .pt files, or "
-                "the zip), or put the files in $DCVDETECT_WEIGHTS"
-            ) from error
-    Path(tmp.name).replace(destination)
+        partial = Path(tmp.name)
+    # the partial file is closed before it is written, moved or removed: Windows refuses to
+    # delete or replace a file that any handle still holds
+    try:
+        with urllib.request.urlopen(request, timeout=600) as response, open(partial, "wb") as out:
+            shutil.copyfileobj(response, out)
+        partial.replace(destination)
+    except urllib.error.HTTPError as error:
+        # the deposit version that holds the zip is not public until it is published
+        partial.unlink(missing_ok=True)
+        error.close()  # the refused response still holds its socket
+        if error.code not in (401, 403, 404):
+            raise
+        raise FileNotFoundError(
+            f"the weights of {entry['name']} are not downloadable yet: {url} answered HTTP {error.code} "
+            f"({archive['file']} of the Dataverse deposit {archive['doi']}; the version that holds it "
+            "may not be published). Give a local copy with weights= (a folder with the .pt files, or "
+            "the zip), or put the files in $DCVDETECT_WEIGHTS"
+        ) from error
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
 
 
 def resolve_triage_weights(
