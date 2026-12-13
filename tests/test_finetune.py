@@ -127,6 +127,7 @@ def test_finetune_points_from_scratch_and_cli(tmp_path, capsys):
     assert "clicked DCVs" in text and "model written" in text
     entry = json.loads((out / "dcvdetect_model.json").read_text())
     assert entry["parent"] is None and entry["dataset"] == "custom"
+    assert entry["input"]["downsample"] == "mean"  # as the training volumes were made
     assert entry["training"]["recipe"]["lr"] == 1e-3  # KMD's from-scratch rate
     assert entry["threshold"] == 0.6 and entry["threshold_rule"] == "fixed"
     cli.main(["check", str(tmp_path / "em0.npy"), "--voxel-size", "45", "8", "8", "--model-path", str(out)])
@@ -318,3 +319,23 @@ def test_replay_skips_your_own_volumes_and_warns_without_gcs(random_model, tmp_p
         )
     assert result.report["replay"]["status"].startswith("unavailable")
     assert result.report["replay"]["fraction"] == 0.0
+
+
+def test_relabel_saves_the_weights_it_reports(random_model, tmp_path):
+    out = tmp_path / "relabel"
+    with warnings.catch_warnings():  # a random start model may or may not be beaten in 3 steps
+        warnings.simplefilter("ignore", DCVDetectWarning)
+        result = dcvdetect.finetune(
+            _items("points"), start=random_model, out_dir=out, relabel=True, verbose=False, **TINY
+        )
+    saved = dcvdetect.load_model(out).network.state_dict()
+    returned = result.model.network.state_dict()
+    assert all(torch.equal(saved[k].cpu(), returned[k].cpu()) for k in returned)
+
+
+def test_replay_off_words_and_a_missing_model_folder():
+    from dcvdetect.finetune import resolve_replay
+
+    assert resolve_replay("off") == [] and resolve_replay("none") == [] and resolve_replay(None) == []
+    with pytest.raises(FileNotFoundError, match="no model folder"):
+        dcvdetect.load_model("./no_such_model")

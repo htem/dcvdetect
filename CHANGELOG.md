@@ -4,6 +4,26 @@ All notable changes to dcvdetect. The format follows [Keep a Changelog](https://
 and versions follow [Semantic Versioning](https://semver.org/). Model releases are listed too:
 a new model is a minor version of the package.
 
+## [Unreleased]
+
+### Fixed
+- `finetune(relabel=True)`: `model.pt` now holds the relabel round's weights, the ones the report
+  and threshold describe (it held round 1's).
+- `dcvdetect detect` resumes a run only with the settings it started with (model, dataset, weights,
+  downsampling, grid, prediction options), recorded in `run_key.json` when the run starts. One
+  weights file serves both datasets, so the weights hash alone did not catch a changed `--dataset`.
+- A model trained from scratch (`start=None`) is saved with the downsampling its training volumes
+  used (block mean), so new EM is prepared the same way.
+- `replay="off"` (the value the command line shows) means no replay; it was read as a cutout name.
+- Replay: a wrong path to one of your own replay volumes stops the run with its own error; only a
+  failure to read our cutouts from GCS turns replay off, and your volumes are kept.
+- The warning that the start model's weights were kept now appears only when no round improved.
+- `finetune --dry-run` with `start="auto"` shows and checks the default model's recipe.
+- Point-mode checkpoint selection (now 0.3-0.9) and `evaluate`'s default thresholds (now 0.4-0.9)
+  include the joint model's FAFB threshold, 0.4.
+- `load_model` with a path that does not exist says so (it reported a bad dataset name).
+- HDF5: the file is closed when the dataset is missing; a remote `.h5` path gets a clear error.
+
 ## [2.0.0] - 2026-12-13
 
 The default detector changes: **`joint_fafb_banc_v1`**, one nnU-Net 2D model trained on the FAFB

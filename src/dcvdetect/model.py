@@ -610,12 +610,14 @@ def load_model(
     >>> model.entry["metrics"]["cross_validation"]["one_to_one_iou25"]["f1"]
     >>> v2 = dcvdetect.load_model(name="dcv-fafb-v2")       # the preprint's FAFB model
     """
-    if (
-        dataset not in (None, "banc", "fafb")
-        and isinstance(dataset, (str, os.PathLike))
-        and Path(dataset).exists()
-    ):
-        return load_finetuned(dataset, device=device)
+    if dataset not in (None, "banc", "fafb") and isinstance(dataset, (str, os.PathLike)):
+        if Path(dataset).exists():
+            return load_finetuned(dataset, device=device)
+        text = str(dataset)
+        if os.sep in text or "/" in text or text.endswith((".json", ".pt")) or isinstance(dataset, Path):
+            raise FileNotFoundError(
+                f"no model folder at {text!r} (load_model takes 'fafb', 'banc' or a folder)"
+            )
     if dataset is None and name is None:
         dataset = "banc"
     if model not in (None, "dcv", "vesiclepy"):

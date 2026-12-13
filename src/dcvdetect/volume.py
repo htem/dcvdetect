@@ -175,6 +175,8 @@ def _open_array(source, mip=None):
         path = Path(text)
         h5_root = next((p for p in [path, *path.parents] if p.suffix.lower() in (".h5", ".hdf5")), None)
         if h5_root is not None:
+            if "://" in text:
+                raise ValueError(f"{text}: HDF5 is read from local files only; copy the file locally first")
             return _open_hdf5(h5_root, path.relative_to(h5_root).as_posix()), None
         n5_root = next((p for p in [path, *path.parents] if p.suffix == ".n5"), None)
         if n5_root is not None:
@@ -196,10 +198,13 @@ def _open_hdf5(file_path, dataset):
         import h5py
     except ImportError as error:
         raise ImportError('reading HDF5 needs: pip install "dcvdetect[hdf5]"') from error
+    # the handle stays open while the returned dataset is read lazily; it closes when that dataset
+    # is garbage-collected
     handle = h5py.File(file_path, "r")
     if dataset in ("", ".") or dataset not in handle or not isinstance(handle[dataset], h5py.Dataset):
         names: list = []
         handle.visititems(lambda name, obj: names.append(name) if isinstance(obj, h5py.Dataset) else None)
+        handle.close()
         raise ValueError(
             f"give a dataset inside the HDF5 file, as {file_path}/<dataset>; it holds {names[:5]}"
         )

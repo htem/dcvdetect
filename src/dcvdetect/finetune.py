@@ -69,7 +69,7 @@ from ._upstream import evaluation as kmd_eval
 from ._upstream import training as kmd_train
 from ._upstream.unet import UNet
 from ._warnings import warn
-from .annotations import as_annotated_volume, split_volumes
+from .annotations import _default_entry, as_annotated_volume, split_volumes
 from .inference import predict_volume
 from .models import nnunet2d, nnunet2d_train
 from .pointlabels import DISK_DIAMETER_NM, pseudo_label
@@ -95,7 +95,9 @@ from .volume import Volume
 MODEL_JSON = "dcvdetect_model.json"
 WEIGHTS_FILE = "model.pt"
 SWEEP = tuple(round(0.10 + 0.05 * i, 2) for i in range(18))  # as `dcvdetect evaluate --sweep-threshold`
-SELECTION_THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9)  # point-mode checkpoint selection: best F1 over these
+# point-mode checkpoint selection: best object F1 over these; covers every released threshold
+# (joint FAFB 0.4, BANC 0.6; v2 0.8)
+SELECTION_THRESHOLDS = (0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
 GT_MIN_DIAMETER_NM = 50.0  # the ground truth's floor (train_v2.py MIN_GT_DIAMETER_PX, 6.25 px at 8 nm)
 
 # Fine-tuning defaults that KMD's recipe does not set (it trains from scratch), measured by
@@ -108,6 +110,8 @@ FINETUNE_LR = 1e-4  # KMD's 1e-3 collapsed on 1-2 training cutouts; 1e-4 never d
 CPU_BATCH_SIZE = 4
 THRESHOLD_RULES = ("retune", "keep", "size")
 REPLAY_FRACTION = 0.25  # share of each batch drawn from our cutouts when replay is on
+# replay= values that mean "no replay" (the CLI shows "off")
+REPLAY_OFF_WORDS = ("", "none", "off", "false", "no")
 REPLAY_DEFAULT_N = 8  # cutouts replayed when replay names a dataset ("fafb" / "banc")
 
 # Fine-tuning defaults for the nnU-Net models (joint_fafb_banc_v1), measured with
@@ -615,7 +619,7 @@ def resolve_replay(replay, seed=kmd_train.SEED, exclude=()):
     """
     from . import groundtruth
 
-    if replay is None or replay is False or (isinstance(replay, str) and replay.lower() in ("", "none")):
+    if replay is None or replay is False or (isinstance(replay, str) and replay.lower() in REPLAY_OFF_WORDS):
         return []
     if isinstance(replay, str) and "," in replay:
         replay = [part.strip() for part in replay.split(",") if part.strip()]
@@ -643,35 +647,43 @@ def resolve_replay(replay, seed=kmd_train.SEED, exclude=()):
 
 
 def _load_replay(resolved, voxel_size_nm, entry, exclude, verbose):
-    """AnnotatedVolumes of the resolved replay cutouts. GCS failures warn and return []."""
+    """AnnotatedVolumes of the resolved replay items, and a status.
+
+    Our cutouts come from GCS: if one cannot be fetched (no gcsfs, no credentials, no network),
+    the GCS cutouts are left out with a warning and training goes on. Your own replay volumes are
+    read like training volumes: an error there (a wrong path) stops the run.
+    """
     from . import groundtruth
 
     volumes = []
     excluded = set(map(_base_name, exclude))
-    try:
-        for item, dataset in resolved:
-            if dataset is not None:
+    gcs_error = None
+    for item, dataset in resolved:
+        if dataset is not None:
+            if gcs_error is not None:
+                continue  # GCS failed once; the other cutouts would fail the same way
+            try:
                 path = groundtruth.fetch_cutout(item, dataset)
-                volume = as_annotated_volume(str(path), (groundtruth.SECTION_NM[dataset], 8.0, 8.0), entry)
-            else:
-                volume = as_annotated_volume(item, voxel_size_nm, entry)
-            if _base_name(volume.name) in excluded:
-                warn(
-                    f"replay: {volume.name} is one of your training or validation volumes; it is not replayed"
-                )
+            except Exception as error:  # noqa: BLE001 -- gcsfs / google-auth raise their own types
+                if not _is_gcs_error(error):
+                    raise
+                gcs_error = error
                 continue
-            if volume.kind != "mask":
-                raise ValueError(
-                    f"replay: {volume.name} has points, not painted DCVs; replay needs painted ones"
-                )
-            volume.name = f"replay:{volume.name}"
-            volumes.append(volume)
-            _say(verbose, f"  replay   {volume!r}")
-    except Exception as error:  # noqa: BLE001 -- gcsfs / google-auth raise their own types
-        if not _is_gcs_error(error):
-            raise
-        _replay_off(error)
-        return [], f"unavailable: {type(error).__name__}: {error}"
+            volume = as_annotated_volume(str(path), (groundtruth.SECTION_NM[dataset], 8.0, 8.0), entry)
+        else:
+            volume = as_annotated_volume(item, voxel_size_nm, entry)
+        if _base_name(volume.name) in excluded:
+            warn(f"replay: {volume.name} is one of your training or validation volumes; it is not replayed")
+            continue
+        if volume.kind != "mask":
+            raise ValueError(f"replay: {volume.name} has points, not painted DCVs; replay needs painted ones")
+        volume.name = f"replay:{volume.name}"
+        volumes.append(volume)
+        _say(verbose, f"  replay   {volume!r}")
+    if gcs_error is not None:
+        _replay_off(gcs_error, n_kept=len(volumes))
+        state = "partial" if volumes else "unavailable"
+        return volumes, f"{state}: {type(gcs_error).__name__}: {gcs_error}"
     return volumes, "used" if volumes else "empty"
 
 
@@ -681,12 +693,17 @@ def _is_gcs_error(error):
     return isinstance(error, (ImportError, OSError)) or module in ("google", "gcsfs", "aiohttp")
 
 
-def _replay_off(error):
+def _replay_off(error, n_kept=0):
+    rest = (
+        f"Training continues with only your {n_kept} own replay volume(s)"
+        if n_kept
+        else "Training continues WITHOUT replay"
+    )
     warn(
-        f"REPLAY IS OFF: replay was requested but our ground truth could not be read "
-        f"({type(error).__name__}: {error}). It comes from GCS and needs "
+        f"REPLAY IS OFF for our cutouts: they could not be read "
+        f"({type(error).__name__}: {error}). They come from GCS and need "
         'pip install "dcvdetect[gcs]" and Google credentials with access '
-        "(gcloud auth application-default login). Training continues WITHOUT replay"
+        f"(gcloud auth application-default login). {rest}"
     )
 
 
@@ -1360,8 +1377,13 @@ def finetune(
             raise ValueError("start_weights needs one start model: start='fafb', 'banc' or a registry name")
         if dry_run:
             start_model, start_entry = None, None
-            reason = "start='auto': each released model would be scored zero-shot on the training volumes"
-            train_volumes = [as_annotated_volume(i, voxel_size_nm, select_model("banc")) for i in train_items]
+            default_entry = select_model(dataset or "banc")
+            reason = (
+                "start='auto': each released model would be scored zero-shot on the training volumes; "
+                f"the settings shown are those of the default model, {default_entry['name']} (a v2 model, "
+                "if it scores best, trains with the U-Net recipe instead)"
+            )
+            train_volumes = [as_annotated_volume(i, voxel_size_nm, default_entry) for i in train_items]
         else:
             candidates = _auto_candidates(dataset, device)
             if not candidates:
@@ -1413,9 +1435,12 @@ def finetune(
         str(item) if dataset else getattr(item, "name", str(item)) for item, dataset in replay_resolved
     ]
 
-    from_scratch = start_model is None and not (isinstance(start, str) and start == "auto" and dry_run)
-    nnunet = _is_nnunet(start_entry)
-    crop_px, loss_px = _patch_sizes(start_entry, crop_px, loss_px)
+    auto_dry_run = isinstance(start, str) and start == "auto" and dry_run
+    from_scratch = start_model is None and not auto_dry_run
+    # the recipe follows the start model; an 'auto' dry run shows (and checks) the default model's
+    recipe_entry = select_model(dataset or "banc") if auto_dry_run else start_entry
+    nnunet = _is_nnunet(recipe_entry)
+    crop_px, loss_px = _patch_sizes(recipe_entry, crop_px, loss_px)
     if nnunet:
         default_iterations, default_val_every = NNUNET_FINETUNE_ITERATIONS, NNUNET_FINETUNE_VAL_EVERY
         default_lr = NNUNET_FINETUNE_LR
@@ -1589,11 +1614,14 @@ def finetune(
         )
         rounds.append(dict(round=2, best_step=step2, best_score=score2, steps_run=steps2, seconds=seconds2))
         network.load_state_dict(state2)
+        state = state2  # the weights that are saved are the ones that were scored
         best_score, best_step, stopped, steps_run = score2, step2, stopped2, steps_run + steps2
     if freeze_encoder:
         _unfreeze_encoder(network)  # the returned model trains normally if fine-tuned again
     network.eval()
-    if val_volumes and best_step == 0 and start_model is not None:
+    # round 2 starts from round 1's best network, so the start model's weights are kept only if no
+    # round improved on them
+    if val_volumes and start_model is not None and all(r["best_step"] == 0 for r in rounds):
         warn(
             "fine-tuning did not improve the validation score at any checkpoint; the saved model has the "
             "START MODEL's weights. More (or more varied) annotation, or another start model, may help"
@@ -1666,6 +1694,14 @@ def finetune(
 
     now = datetime.now(timezone.utc)
     postprocess, inference, input_spec = _default_postprocess_and_inference()
+    if start_entry is None:
+        # from scratch, the training volumes were put on the 8 nm grid by annotations._default_entry
+        # (block mean); the saved model must prepare new EM the same way
+        input_spec = dict(
+            normalization=input_spec["normalization"],
+            downsample=_default_entry(z_nm=0.0)["input"]["downsample"],
+            em_source="the training volumes, block-mean downsampled to 8 nm where finer",
+        )
     if start_entry is not None:
         postprocess = copy.deepcopy(start_entry.get("postprocess", postprocess))
         inference = copy.deepcopy(start_entry.get("inference", inference))

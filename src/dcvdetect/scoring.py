@@ -31,7 +31,7 @@ from ._upstream import evaluation as kmd_eval
 from ._upstream import postproc as kmd
 from .table import Table
 
-DEFAULT_THRESHOLDS = (0.5, 0.6, 0.7, 0.8, 0.9)
+DEFAULT_THRESHOLDS = (0.4, 0.5, 0.6, 0.7, 0.8, 0.9)  # covers every released threshold
 INSTANCE_OVERLAP = 0.25  # evaluate_model --inst-overlap
 MIN_DIAMETER_PX = 6.25  # 50 nm at 8 nm, evaluate_model --min-pred-diameter-px
 

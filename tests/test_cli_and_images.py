@@ -77,6 +77,12 @@ def test_detect_writes_everything(synthetic_em, weights_file, tmp_path):
     import zarr
 
     assert zarr.open_array(str(out / "probability"), mode="r").shape == synthetic_em.shape
+    # a resumed run must use the settings it started with
+    key = json.loads((out / "run_key.json").read_text())
+    assert key["model"] == "dcv-banc-v2" and key["dataset"] == "banc"
+    (out / "run_key.json").write_text(json.dumps(dict(key, dataset="fafb")))
+    with pytest.raises(SystemExit, match="other settings"):
+        cli.main(args)
 
 
 def test_preview(synthetic_em, random_model, tmp_path):

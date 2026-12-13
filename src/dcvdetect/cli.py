@@ -217,7 +217,7 @@ def parse_args(argv=None):
         "--thresholds",
         type=float,
         nargs="+",
-        default=[0.5, 0.6, 0.7, 0.8, 0.9],
+        default=[0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
         help="probability thresholds (0-1) to score at",
     )
     p.add_argument(
@@ -420,13 +420,38 @@ def cmd_detect(args):
     if args.restart and progress.exists():
         progress.unlink()
     resume = progress.exists()
-    if resume and provenance_path.exists():
-        before = json.loads(provenance_path.read_text())
-        if before.get("weights_sha256") != model.entry["weights"]["sha256"]:
-            raise SystemExit(f"{output} was made with another model; use --restart or a new --output")
+    # everything that decides the probabilities: a resumed run must match it, or the finished and
+    # the new blocks would come from different inputs (one weights file serves both datasets)
+    run_key = json.loads(
+        json.dumps(
+            {
+                "model": model.entry["name"],
+                "dataset": model.entry.get("dataset"),
+                "weights_sha256": model.entry["weights"]["sha256"],
+                "downsample": model.entry.get("input", {}).get("downsample"),
+                "model_grid_voxel_size_nm": list(volume.voxel_size_nm),
+                "predict": _parameter_values(args, "predict"),
+            },
+            default=str,
+        )
+    )
+    run_key_path = output / "run_key.json"
     if resume:
+        if run_key_path.exists():
+            before = json.loads(run_key_path.read_text())
+            changed = sorted(k for k in set(before) | set(run_key) if before.get(k) != run_key.get(k))
+            if changed:
+                raise SystemExit(
+                    f"{output} was started with other settings ({', '.join(changed)}); "
+                    "use --restart or a new --output"
+                )
+        elif provenance_path.exists():  # a run made before run_key.json existed
+            before = json.loads(provenance_path.read_text())
+            if before.get("weights_sha256") != run_key["weights_sha256"]:
+                raise SystemExit(f"{output} was made with another model; use --restart or a new --output")
         print(f"resuming the prediction recorded in {progress}", file=sys.stderr)
     output.mkdir(parents=True, exist_ok=True)
+    run_key_path.write_text(json.dumps(run_key, indent=2) + "\n")
     prob_out = _zarr_array(output / "probability", volume.shape, "uint8", resume)
     preset = args.preset or "production"
     stride = dcvdetect.PRESETS[preset]["stride"]
