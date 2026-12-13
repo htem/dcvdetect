@@ -306,7 +306,9 @@ def test_auto_scores_a_several_dataset_model_once_per_dataset(tiny_nnunet, monke
     assert set(only_fafb) == {"joint_fafb_banc_v1 (fafb)", "dcv-fafb-v2"}
 
 
-def test_start_banc_falls_back_while_the_joint_weights_are_pending(random_network, tmp_path, monkeypatch):
+def test_start_banc_falls_back_while_the_joint_weights_are_pending(
+    random_network, tmp_path, monkeypatch, joint_pending
+):
     import dcvdetect.model as model_module
     from dcvdetect.finetune import _load_start
     from dcvdetect.model import DCVModel

@@ -13,7 +13,7 @@
         "cell"
       ],
       "version": "1.0.0",
-      "release_date": "2026-12-12",
+      "release_date": "2026-12-13",
       "role": "production",
       "description": "joint FAFB + BANC DCV detector: nnU-Net 2D (3 sections in as channels, centre section out), one model for both connectomes and for soma and whole-cell DCVs",
       "training_data": "FAFB v14 and BANC EM at 8 nm: every painted section of the 46 FAFB and 46 BANC soma cutouts and of the whole-cell cutouts of the v2 training and validation split (8 FAFB, 4 BANC), 1,256 sections; nnU-Net fold 'all'",
@@ -183,7 +183,7 @@
       "per_dataset": {
         "fafb": {
           "threshold": 0.4,
-          "threshold_rationale": "best pooled one-to-one object F1 (IoU >= 0.25) on the cross-validation threshold grid",
+          "threshold_rationale": "set to 0.4 by the exporter",
           "voxel_size_nm": [
             40.0,
             8.0,
@@ -289,7 +289,7 @@
         },
         "banc": {
           "threshold": 0.6,
-          "threshold_rationale": "best pooled one-to-one object F1 (IoU >= 0.25) on the cross-validation threshold grid",
+          "threshold_rationale": "set to 0.6 by the exporter",
           "voxel_size_nm": [
             45.0,
             8.0,
@@ -400,18 +400,17 @@
         "trainer": "nnUNetTrainer_250epochs",
         "plans": "nnUNetPlans",
         "fold": "all",
-        "epochs": null,
+        "epochs": 250,
         "checkpoint": "nnUNetTrainer_250epochs__nnUNetPlans__2d/fold_all/checkpoint_final.pth",
-        "checkpoint_sha256": null
+        "checkpoint_sha256": "793dc9df3387e1f41c049f0f73897bc7eb9e00188d0f5e54ed8754dbfa011a71"
       },
       "weights": {
         "repo": "htem/dcvdetect",
         "release_tag": "v2.0.0",
         "filename": "joint_fafb_banc_v1.pt",
         "url": "https://github.com/htem/dcvdetect/releases/download/v2.0.0/joint_fafb_banc_v1.pt",
-        "sha256": null,
-        "size_bytes": null,
-        "pending": "exported after the all-data training finishes: rerun this script with --fold all and without --pending-weights"
+        "sha256": "3fa48a3afb680908201b9f1895f3d046cc31458d992025705683de85dc0c3023",
+        "size_bytes": 185384018
       }
     },
     {

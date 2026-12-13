@@ -33,14 +33,13 @@ def test_joint_model_is_the_default_for_both_datasets(joint_released):
     assert select_model("banc", domain="cell")["name"] == "joint_fafb_banc_v1"
 
 
-def test_pending_newest_model_is_skipped_with_one_warning(monkeypatch):
+def test_pending_newest_model_is_skipped_with_one_warning(joint_pending):
     """Until its weights are released, 'latest' falls back to the newest released model (once
     warned); by name, the pending model is returned and loading it says it is not released."""
     from dcvdetect import registry
 
-    raw = next(m for m in load_registry()["models"] if m["name"] == "joint_fafb_banc_v1")
-    assert registry.weights_pending(raw)  # the state of this branch until the release
-    monkeypatch.setattr(registry, "_WARNED_PENDING", set())
+    raw = next(m for m in registry.load_registry()["models"] if m["name"] == "joint_fafb_banc_v1")
+    assert registry.weights_pending(raw)
     with pytest.warns(dcvdetect.DCVDetectWarning, match="not released yet"):
         assert select_model("banc")["name"] == "dcv-banc-v2"
     import warnings
@@ -89,6 +88,15 @@ def test_pending_weights_say_so():
     entry["weights"] = dict(entry["weights"], sha256=None, pending="still training")
     with pytest.raises(FileNotFoundError, match="not released yet"):
         resolve_weights(entry, download=False)
+
+
+def test_released_registry_has_weights_for_every_default():
+    """The shipped registry: every default model has released weights."""
+    from dcvdetect import registry
+
+    for dataset in ("fafb", "banc"):
+        entry = select_model(dataset)
+        assert entry["name"] == "joint_fafb_banc_v1" and not registry.weights_pending(entry)
 
 
 def test_fold_models_are_never_defaults():

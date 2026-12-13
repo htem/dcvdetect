@@ -92,13 +92,13 @@ for name in ["voxel_precision", "voxel_recall", "object_precision", "object_reca
     print(f"{name}: {score[name][0]:.4f}")
 ```
 
-Output (CPU, fresh `uv venv`; recorded when the `joint_fafb_banc_v1` weights are released):
+Output (CPU, Apple M1 Max, about 5 minutes; this cutout was in the training set, so the numbers are higher than on unseen data):
 
 ```
-voxel_precision: (pending)
-voxel_recall: (pending)
-object_precision: (pending)
-object_recall: (pending)
+voxel_precision: 0.8026
+voxel_recall: 0.8251
+object_precision: 0.8750
+object_recall: 0.9187
 ```
 
 On your own EM (a zarr array here; numpy, TIFF, N5 and CloudVolume work the same way):
@@ -616,7 +616,9 @@ instancing. Cross-validated on the same folds (soma cutouts; each model at its o
   |---|---|---|---|
   | laptop CPU (Apple M1 Max, 8 threads) | 16.7 | 4.1 | 0.95 |
   | server CPU (Intel Xeon E5-2683 v4, 16 threads) | 8.1 | 2.0 | 0.38 |
-  | one GPU | (pending) | (pending) | (pending) |
+
+  On one GPU (NVIDIA L40S, fp32, mirroring on) it takes about 0.17 s per 600 x 600 px section of
+  the FAFB test cutouts.
 
   So it costs about 20 times v2 on a CPU, about 5 times without mirroring. `tta="off"` costs
   accuracy: on the fold-0 test cutouts it lowers one-to-one F1 by 0.001 in FAFB and by 0.012 in

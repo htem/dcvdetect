@@ -123,3 +123,17 @@ def joint_released(monkeypatch):
             entry["weights"] = dict(entry["weights"], sha256="0" * 64)
     monkeypatch.setattr(registry, "load_registry", lambda: copy.deepcopy(raw))
     return raw
+
+
+@pytest.fixture
+def joint_pending(monkeypatch):
+    """The registry as it was before joint_fafb_banc_v1's weights were released (sha256 null, pending)."""
+    from dcvdetect import registry
+
+    raw = registry.load_registry()
+    for entry in raw["models"]:
+        if entry["name"] == "joint_fafb_banc_v1":
+            entry["weights"] = dict(entry["weights"], sha256=None, pending="still training")
+    monkeypatch.setattr(registry, "load_registry", lambda: copy.deepcopy(raw))
+    monkeypatch.setattr(registry, "_WARNED_PENDING", set())
+    return raw

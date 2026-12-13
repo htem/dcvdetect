@@ -4,8 +4,7 @@ title: "dcvdetect: dense core vesicle detection in fly electron microscopy"
 type: software
 version: 2.0.0
 license: MIT
-# TODO(release 2.0.0): set date-released to the release day; 2026-11-28 is 1.0.0's
-date-released: 2026-11-28
+date-released: 2026-12-13
 repository-code: "https://github.com/htem/dcvdetect"
 authors:
   - given-names: Kevin M.
