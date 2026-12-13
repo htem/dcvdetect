@@ -30,6 +30,19 @@ and BANC ground truth together, replaces the per-dataset v2 U-Nets as the model 
 - `tta=` / `--tta on|off` (nnU-Net models): mirroring, on by default as evaluated; off is about 4x
   faster.
 - `groundtruth.HELD_OUT_CV_FOLD_0`: the cutouts held out from the fold-0 models.
+- Fine-tuning of the nnU-Net models (`joint_fafb_banc_v1`) with nnU-Net v2.5.1's own training,
+  re-implemented in `dcvdetect.models.nnunet2d_train` (torch and numpy; no nnU-Net or
+  batchgeneratorsv2): cases cropped to non-zero and z-scored exactly as for prediction, the ignore
+  label where nothing is annotated, nnU-Net's 2D patch sampling (a third of each batch centred on a
+  DCV) and 2D augmentation, Dice + cross-entropy over the deep-supervision outputs, SGD with
+  Nesterov momentum and poly decay, mixed precision on a GPU. Same inputs (painted DCVs or clicks),
+  checkpoint choice, threshold rules, replay, report and model folder as the U-Net path.
+  Fine-tuning defaults for the nnU-Net measured in `docs/benchmarks/finetune_nnunet_*`
+  (`tools/finetune_benchmark.py`); docs/finetuning.md "Which start model" compares it with v2.
+- `finetune()` options: `start=` a registry name, `dataset=` (which settings of a model that
+  serves both datasets), `start_weights=` (a local weights file), `freeze_encoder=`, `val_tta=`;
+  CLI `--dataset`, `--start-weights`, `--freeze-encoder`, `--val-tta`. `FineTuneResult.start_model`.
+  The fine-tuned model's `parent` records its dataset and the sha256 of the weights file used.
 
 ### Changed
 - Registry schema 2: an entry can serve several datasets (`"datasets"`, with `"per_dataset"`
@@ -43,8 +56,11 @@ and BANC ground truth together, replaces the per-dataset v2 U-Nets as the model 
 - Run provenance (`dcvdetect.json`) records the dataset and the architecture; `dcvdetect triage`
   reads the dataset from it.
 - The README parameter table has columns for the default model (BANC, FAFB) and the v2 models.
-- Fine-tuning starts from the U-Net (v2) models: `start="auto"`, `"fafb"` and `"banc"` pick among
-  them, and an nnU-Net start model is refused with a clear error until fine-tuning is ported.
+- Fine-tuning works for both architectures. `start="fafb"` and `"banc"` now mean the newest model
+  for that dataset, `joint_fafb_banc_v1`, and `start="auto"` scores it with the v2 models; to start
+  from a v2 model, name it (`start="dcv-banc-v2"`). The examples name their start model
+  (`examples/finetune_fafb_to_banc.py` keeps `dcv-fafb-v2`; `examples/finetune_hydra.py --start`).
+  `crop_px` / `loss_px` default per architecture (the U-Net's 320 / 256 are unchanged).
 
 ### Unchanged
 - Instancing, metrics, scoring and the v2 models' weights and results.
