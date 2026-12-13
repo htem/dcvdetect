@@ -1,4 +1,10 @@
-"""model.py -- a released DCV detector: load it, predict probabilities, segment DCVs, measure them."""
+"""model.py -- a released DCV detector: load it, predict probabilities, segment DCVs, measure them.
+
+Two architectures are released, chosen by the registry entry's architecture["class"]:
+"nnUNet2D" (joint_fafb_banc_v1, the default since 2.0: dcvdetect.models.nnunet2d) and "UNet"
+(KMD's 2.5D U-Net, the v2 models of the preprint: dcvdetect._upstream.unet). Both take 3
+sections on the 8 nm grid and give a uint8 probability map; instancing and metrics are shared.
+"""
 
 import os
 from pathlib import Path
@@ -14,7 +20,7 @@ from .registry import resolve_weights, select_model
 from .volume import Volume, open_volume
 
 # predict() options that detect() passes through
-PREDICT_OPTIONS = {"batch_size", "block_xy", "margin_px", "num_workers", "quantization", "precision"}
+PREDICT_OPTIONS = {"batch_size", "block_xy", "margin_px", "num_workers", "quantization", "precision", "tta"}
 
 
 def default_device():
@@ -23,20 +29,34 @@ def default_device():
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
+def is_nnunet(entry_or_architecture):
+    """True for an nnU-Net 2D model (registry entry or its "architecture")."""
+    from .models.nnunet2d import ARCHITECTURE_CLASS
+
+    architecture = entry_or_architecture.get("architecture", entry_or_architecture)
+    return architecture.get("class") == ARCHITECTURE_CLASS
+
+
 def load_network(path, architecture, device="cpu"):
-    """Build KMD's U-Net with the registry's architecture and load weights strictly.
+    """Build the registry's network (architecture["class"]) and load weights strictly.
 
     Parameters
     ----------
     path : weights file (a dict with "model" = state dict, or a bare state dict)
-    architecture : registry "architecture" dict (in_channels, out_channels, depth,
-        initial_features)
+    architecture : registry "architecture" dict: class "UNet" (in_channels, out_channels,
+        depth, initial_features) or "nnUNet2D" (nnU-Net plans; see models.nnunet2d)
     device : torch device string
 
     Returns
     -------
     torch.nn.Module in eval mode. Raises if any weight is missing or extra.
     """
+    if is_nnunet(architecture):
+        from .models import nnunet2d
+
+        return nnunet2d.load_network(path, architecture, device)
+    if architecture.get("class", "UNet") != "UNet":
+        raise ValueError(f"unknown architecture class {architecture.get('class')!r}")
     checkpoint = torch.load(path, map_location=device, weights_only=True)
     state = checkpoint.get("model", checkpoint) if isinstance(checkpoint, dict) else checkpoint
     network = UNet(
@@ -59,8 +79,8 @@ def _origin_nm(volume):
 class DCVModel:
     """One released detector. Make it with dcvdetect.load_model().
 
-    Attributes: entry (the registry entry: dataset, version, threshold, voxel size, CV
-    metrics...), network (the torch U-Net), device, weights_path.
+    Attributes: entry (the registry entry, resolved for one dataset: dataset, version,
+    threshold, voxel size, CV metrics...), network (the torch network), device, weights_path.
 
     Example
     -------
@@ -76,7 +96,7 @@ class DCVModel:
     def __repr__(self):
         e = self.entry
         return (
-            f"DCVModel({e['name']}: {e['dataset'].upper()} v{e['version']}, released "
+            f"DCVModel({e['name']}: {str(e['dataset']).upper()} v{e['version']}, released "
             f"{e['release_date']}, threshold {e['threshold']}, device {self.device})"
         )
 
@@ -167,11 +187,14 @@ class DCVModel:
         precision="fp32",
         progress_file=None,
         verbose=False,
+        tta=None,
     ):
         """Probability that each voxel belongs to a DCV.
 
         The network always sees 3 adjacent sections (z_context, fixed by the model) and works
-        on an 8 nm xy grid; neither is a parameter.
+        on an 8 nm xy grid; neither is a parameter. How the network is run depends on the
+        model: nnU-Net models (joint_fafb_banc_v1) by nnU-Net's sliding window over each
+        section, U-Net models (v2) by KMD's 1024 px tiles.
 
         Parameters
         ----------
@@ -182,10 +205,14 @@ class DCVModel:
         out : writable (z, y, x) uint8 array on the model grid (e.g. zarr); default numpy
         invert : True for data whose membranes are bright
         resample : 'warn' (default), 'on' (quietly) or 'off' (refuse) when em is not 8 nm in xy
-        batch_size : tiles per forward pass (default 4 on GPU, 1 on CPU); memory, not results
-        block_xy : xy block read at a time, model px (multiple of 1024); memory, not results
-        margin_px : context discarded around each 1024 px tile, px (default the model's, 64);
-            smaller is faster but changes probabilities near tile edges (warns)
+        batch_size : tiles (U-Net) or 512 px patches (nnU-Net) per forward pass (default 4 on
+            GPU, 1 on CPU); memory, not results
+        block_xy : xy block read at a time, model px (U-Net: a multiple of 1024); memory, not
+            results (nnU-Net: each block is predicted from the whole section's patches)
+        margin_px : U-Net only: context discarded around each 1024 px tile, px (default the
+            model's, 64); smaller is faster but changes probabilities near tile edges (warns)
+        tta : nnU-Net only: mirroring test-time augmentation, True (default, as evaluated) or
+            False (4x faster, slightly less accurate)
         num_workers : CPU threads for torch (default torch's own choice)
         quantization : 'round' (evaluation, default) or 'truncate' (as deployed)
         precision : 'fp32' (default) or 'fp16' (faster on GPU; not what was evaluated)
@@ -198,10 +225,15 @@ class DCVModel:
         Example
         -------
         >>> prob = model.predict(em, voxel_size_nm=(45, 8, 8))
-        >>> (prob >= 0.8 * 255).mean()        # DCV voxel fraction at the deployed threshold
+        >>> (prob >= model.threshold * 255).mean()   # DCV voxel fraction at the deployed threshold
         """
         volume = self.open(em, voxel_size_nm, roi, invert=invert, resample=resample)
         mask_volume = self._open_like(mask, volume, "mask")
+        nnunet = is_nnunet(self.entry)
+        if nnunet and margin_px is not None:
+            warn("margin_px applies to the U-Net (v2) models only; nnU-Net models ignore it")
+        if not nnunet and tta not in (None, False, "off"):
+            warn("tta applies to the nnU-Net models only; the U-Net (v2) models ignore it")
         if out is None:
             n_bytes = int(np.prod(volume.shape))
             if n_bytes > 8e9:
@@ -210,13 +242,48 @@ class DCVModel:
                     "out= (e.g. a zarr array) or use the dcvdetect CLI"
                 )
             out = np.zeros(volume.shape, dtype=np.uint8)
-        if precision != "fp32":
+        if precision != "fp32" and not nnunet:
             warn(f"precision={precision}: the published accuracy was measured in fp32")
         if quantization != "round":
             warn(f"quantization={quantization}: the published accuracy used 'round'")
         if num_workers:
             torch.set_num_threads(int(num_workers))
         batch_size = batch_size or (4 if str(self.device).startswith("cuda") else 1)
+        if nnunet:
+            from .models import nnunet2d
+
+            tta = self.entry["inference"].get("tta", True) if tta is None else tta not in (False, "off")
+            if not tta:
+                warn("tta off: the published accuracy used mirroring test-time augmentation")
+            if precision == "fp16" and not str(self.device).startswith("cuda"):
+                warn("precision fp16 runs on CUDA only; running in fp32")
+            self.last_predict_params = {
+                "batch_size": batch_size,
+                "block_xy": block_xy,
+                "tta": tta,
+                "num_workers": num_workers,
+                "quantization": quantization,
+                "precision": precision,
+                "invert": invert,
+                "resample": resample,
+                "device": str(self.device),
+            }
+            return nnunet2d.predict_volume(
+                self.network,
+                volume,
+                out,
+                self.entry["inference"],
+                z_context=self.entry["z_context"],
+                mask=mask_volume,
+                block_xy=block_xy,
+                device=self.device,
+                batch_size=batch_size,
+                tta=tta,
+                quantization=quantization,
+                precision=precision,
+                progress_file=progress_file,
+                verbose=verbose,
+            )
         margin_px = int(margin_px or self.entry["inference"]["margin_px"])
         self.last_predict_params = {
             "batch_size": batch_size,
@@ -284,8 +351,9 @@ class DCVModel:
         prob : uint8 (z, y, x) from predict()
         em : the EM given to predict() (array, path or Volume): adds the metrics table
         voxel_size_nm : (z, y, x) nm of em; z sets nm coordinates (default: the model's)
-        threshold : probability (0-1) above which a voxel is DCV; default the model's (0.8).
-            Lower finds more and larger DCVs (higher recall, lower precision).
+        threshold : probability (0-1) above which a voxel is DCV; default the model's for this
+            dataset (joint_fafb_banc_v1: FAFB 0.4, BANC 0.6; v2: 0.8). Lower finds more and
+            larger DCVs (higher recall, lower precision).
         preset : 'production' (16 nm instances, as the published DCV tables) or
             'evaluation' (8 nm, as the published precision / recall)
         mask : boolean array like em: DCVs with less than half their voxels inside are dropped
@@ -314,8 +382,8 @@ class DCVModel:
         threshold = self.threshold if threshold is None else float(threshold)
         if threshold != self.threshold:
             warn(
-                f"threshold {threshold} is not this model's deployed {self.threshold}; sizes "
-                "were calibrated at the deployed value"
+                f"threshold {threshold} is not this model's deployed {self.threshold}; accuracy "
+                "and sizes were measured at the deployed value"
             )
         if preset not in PRESETS:
             raise ValueError(f"preset must be one of {list(PRESETS)}, not {preset!r}")
@@ -425,7 +493,7 @@ class DCVModel:
         """predict() then segment().
 
         Parameters are those of predict() and segment(): compute options (batch_size,
-        block_xy, margin_px, num_workers, quantization, precision) go to predict(),
+        block_xy, margin_px, tta, num_workers, quantization, precision) go to predict(),
         instance options (seed_min_distance_nm, seed_smooth_sigma_nm, stitch_iou,
         stitch_min_overlap_px, min_diameter_nm, max_diameter_nm) to segment(). metrics=True
         adds the per-section metrics table. Returns (probability, Segmentation); the
@@ -434,7 +502,7 @@ class DCVModel:
         Example
         -------
         >>> prob, dcvs = model.detect("cutout.zarr/volumes/em", voxel_size_nm=(45, 8, 8),
-        ...                           metrics=True, threshold=0.7)
+        ...                           metrics=True)
         >>> dcvs.table.to_csv("dcvs.csv")
         """
         segment_keys = set(PostprocessParams.__dataclass_fields__)
@@ -476,6 +544,8 @@ class DCVModel:
         return {
             "dcvdetect_version": dcvdetect.__version__,
             "model": e["name"],
+            "dataset": e.get("dataset"),
+            "architecture": e.get("architecture", {}).get("class", "UNet"),
             "model_version": e["version"],
             "model_release_date": e["release_date"],
             "weights_sha256": e["weights"]["sha256"],
@@ -496,7 +566,7 @@ class DCVModel:
 
 
 def load_model(
-    dataset="banc",
+    dataset=None,
     domain="soma",
     version="latest",
     name=None,
@@ -509,14 +579,16 @@ def load_model(
 
     Parameters
     ----------
-    dataset : 'banc' or 'fafb', the connectome whose EM the model was trained on. Pick the
-        one whose staining and imaging look most like your data (README "Choosing a model").
-        Or the folder (or its dcvdetect_model.json) written by dcvdetect.finetune: the
-        model is then loaded from there, with its own threshold and grid, and every other
-        argument but device is ignored.
-    domain : 'soma' or 'cell'. The current release uses ONE model per dataset for both.
+    dataset : 'banc' (default) or 'fafb': the connectome whose EM yours resembles most in
+        staining and imaging (README "Choosing a model"). The default model,
+        joint_fafb_banc_v1, was trained on both; the dataset sets its threshold, section
+        thickness and 4 nm -> 8 nm rule. Or the folder (or its dcvdetect_model.json) written by
+        dcvdetect.finetune: the model is then loaded from there, with its own threshold and
+        grid, and every other argument but device is ignored.
+    domain : 'soma' or 'cell'. Every released model serves both.
     version : 'latest' (default) or a version string from list_models().
-    name : an exact registry name, instead of dataset / domain / version.
+    name : an exact registry name, instead of version: e.g. "dcv-fafb-v2" (the preprint's
+        FAFB model). A model that serves several datasets also takes dataset.
     weights : a local weights file to use instead of the cache or a download (its sha256
         is checked against the registry; a mismatch warns, e.g. for a fine-tuned model).
     device : 'cuda', 'cpu', 'mps'...; default CUDA if available, else CPU.
@@ -532,12 +604,18 @@ def load_model(
 
     Example
     -------
-    >>> model = dcvdetect.load_model(dataset="fafb")
-    >>> model.entry["metrics"]["cross_validation"]["voxel_precision"]
-    0.8911
+    >>> model = dcvdetect.load_model(dataset="fafb")       # joint_fafb_banc_v1, FAFB threshold
+    >>> model.entry["metrics"]["cross_validation"]["one_to_one_iou25"]["f1"]
+    >>> v2 = dcvdetect.load_model(name="dcv-fafb-v2")       # the preprint's FAFB model
     """
-    if dataset not in ("banc", "fafb") and isinstance(dataset, (str, os.PathLike)) and Path(dataset).exists():
+    if (
+        dataset not in (None, "banc", "fafb")
+        and isinstance(dataset, (str, os.PathLike))
+        and Path(dataset).exists()
+    ):
         return load_finetuned(dataset, device=device)
+    if dataset is None and name is None:
+        dataset = "banc"
     if model not in (None, "dcv", "vesiclepy"):
         raise ValueError(f"model must be None (our detectors) or 'vesiclepy', not {model!r}")
     if model == "vesiclepy":

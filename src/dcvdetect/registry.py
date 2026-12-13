@@ -5,6 +5,14 @@ picked by dataset ("fafb" or "banc"), domain ("soma" or "cell") and version; "la
 means the newest release date among the entries whose role is "production" (cross-
 validation fold models are listed for the regression test but are never a default).
 
+Schema 2 (dcvdetect 2.0). An entry serves either one dataset ("dataset": "fafb", the v2
+models) or several ("datasets": ["fafb", "banc"], joint_fafb_banc_v1). A several-dataset
+entry keeps what differs by dataset under "per_dataset": {"fafb": {threshold, voxel_size_nm,
+input, metrics, ...}, ...}. select_model() always returns a RESOLVED entry: a copy with
+"dataset" set to the dataset asked for and that dataset's "per_dataset" values in place, so
+code reading entry["threshold"] or entry["voxel_size_nm"] works for both kinds. Schema-1
+entries (one dataset) read unchanged.
+
 Weights are found in this order, and the first that exists is used:
   1. an explicit path given by the caller (weights=...);
   2. $DCVDETECT_WEIGHTS/<filename>, a directory you fill yourself (offline machines);
@@ -39,15 +47,50 @@ def load_registry():
 
     Example
     -------
-    >>> [m["name"] for m in load_registry()["models"]]
-    ['dcv-fafb-v2', 'dcv-banc-v2', 'dcv-fafb-v2-cvf0']
+    >>> [m["name"] for m in load_registry()["models"]][:2]
+    ['joint_fafb_banc_v1', 'dcv-fafb-v2']
     """
     text = resources.files("dcvdetect").joinpath("models.json").read_text()
     return json.loads(text)
 
 
+def entry_datasets(entry):
+    """The datasets a registry entry serves, e.g. ['fafb', 'banc'] or ['fafb']."""
+    if entry.get("datasets"):
+        return list(entry["datasets"])
+    return [entry["dataset"]] if entry.get("dataset") is not None else []
+
+
+def resolve_entry(entry, dataset=None):
+    """A copy of a registry entry for one dataset: "dataset" set and its per_dataset values in place.
+
+    A one-dataset entry is returned as a copy (dataset is not checked, as before 2.0). A
+    several-dataset entry needs dataset.
+
+    Example
+    -------
+    >>> resolve_entry(load_registry()["models"][0], "banc")["threshold"]
+    0.6
+    """
+    import copy
+
+    resolved = copy.deepcopy(entry)
+    per_dataset = resolved.pop("per_dataset", None)
+    if not per_dataset:
+        return resolved
+    datasets = entry_datasets(entry)
+    if dataset is None:
+        raise ValueError(f"{entry['name']} serves {' and '.join(datasets)}: pass dataset= one of {datasets}")
+    if dataset not in per_dataset:
+        raise ValueError(f"{entry['name']} serves {datasets}, not {dataset!r}")
+    resolved.update(copy.deepcopy(per_dataset[dataset]))
+    resolved["dataset"] = dataset
+    resolved["datasets"] = datasets
+    return resolved
+
+
 def list_models(include_cv_folds=False, include_third_party=False):
-    """The released models, one dict (registry entry) each.
+    """The released models, one dict (registry entry, as stored) each.
 
     Parameters
     ----------
@@ -56,12 +99,13 @@ def list_models(include_cv_folds=False, include_third_party=False):
 
     Returns
     -------
-    list of registry entries, by dataset and newest first.
+    list of registry entries, newest first (then by dataset). A several-dataset entry is listed
+    once, unresolved: its thresholds and metrics are under "per_dataset".
 
     Example
     -------
     >>> [(m["name"], m["version"]) for m in list_models()]
-    [('dcv-fafb-v2', '2.0.0'), ('dcv-banc-v2', '2.0.0')]
+    [('joint_fafb_banc_v1', '1.0.0'), ('dcv-fafb-v2', '2.0.0'), ('dcv-banc-v2', '2.0.0')]
     """
     entries = load_registry()["models"]
     keep = (
@@ -70,7 +114,7 @@ def list_models(include_cv_folds=False, include_third_party=False):
         | ({"third_party"} if include_third_party else set())
     )
     entries = [e for e in entries if e.get("role", "production") in keep]
-    return sorted(entries, key=lambda e: (e["dataset"], e["release_date"]), reverse=True)
+    return sorted(entries, key=lambda e: (e["release_date"], entry_datasets(e)), reverse=True)
 
 
 def _version_key(version):
@@ -78,22 +122,25 @@ def _version_key(version):
 
 
 def select_model(dataset=None, domain="soma", version="latest", name=None):
-    """The registry entry for (dataset, domain, version), or for an exact name.
+    """The registry entry for (dataset, domain, version), or for an exact name, resolved for the dataset.
 
     Parameters
     ----------
-    dataset : 'banc' or 'fafb'
+    dataset : 'banc' or 'fafb'. With name, it picks the dataset of a model that serves several
+        (required then); a one-dataset model named by name ignores it.
     domain : 'soma' or 'cell'
     version : 'latest' (the newest production model for that dataset and domain) or a version
     name : an exact model name instead
 
     Returns
     -------
-    dict, the registry entry (no weights are loaded).
+    dict, the resolved registry entry (see resolve_entry; no weights are loaded).
 
     Example
     -------
-    >>> select_model("fafb")["threshold"]
+    >>> select_model("fafb")["name"], select_model("fafb")["threshold"]
+    ('joint_fafb_banc_v1', 0.4)
+    >>> select_model(name="dcv-fafb-v2")["threshold"]
     0.8
     """
     entries = load_registry()["models"]
@@ -101,7 +148,7 @@ def select_model(dataset=None, domain="soma", version="latest", name=None):
         hits = [e for e in entries if e["name"] == name]
         if not hits:
             raise KeyError(f"no model named {name!r}; known: {[e['name'] for e in entries]}")
-        return hits[0]
+        return resolve_entry(hits[0], dataset)
     if dataset not in ("fafb", "banc"):
         raise ValueError(f"dataset must be 'fafb' or 'banc', not {dataset!r}")
     if domain not in ("soma", "cell"):
@@ -109,19 +156,23 @@ def select_model(dataset=None, domain="soma", version="latest", name=None):
     candidates = [
         e
         for e in entries
-        if e["dataset"] == dataset and domain in e["domains"] and e.get("role", "production") == "production"
+        if dataset in entry_datasets(e)
+        and domain in e["domains"]
+        and e.get("role", "production") == "production"
     ]
     if not candidates:
         raise KeyError(f"no released model for dataset={dataset} domain={domain}")
     if version == "latest":
-        return max(candidates, key=lambda e: (e["release_date"], _version_key(e["version"])))
+        return resolve_entry(
+            max(candidates, key=lambda e: (e["release_date"], _version_key(e["version"]))), dataset
+        )
     hits = [e for e in candidates if str(e["version"]) == str(version)]
     if not hits:
         raise KeyError(
             f"no {dataset}/{domain} model with version {version}; "
-            f"available: {[e['version'] for e in candidates]}"
+            f"available: {[(e['name'], e['version']) for e in candidates]}"
         )
-    return hits[0]
+    return resolve_entry(hits[0], dataset)
 
 
 def sha256_file(path):
@@ -184,6 +235,15 @@ def _download_release_asset(entry, destination):
 def resolve_weights(entry, weights=None, download=True):
     """Path to a verified weights file for a registry entry (see the module docstring)."""
     expected = entry["weights"]["sha256"]
+    if expected is None:
+        pending = entry["weights"].get("pending", "its weights are not released yet")
+        if weights is not None and Path(weights).exists():
+            warn(f"{entry['name']}: {pending}; using {weights} unchecked because you asked for this file")
+            return Path(weights)
+        raise FileNotFoundError(
+            f"the weights of {entry['name']} are not released yet ({pending}). Use a released model "
+            "instead, e.g. load_model(name='dcv-banc-v2'), or pass weights= a local file"
+        )
     filename = entry["weights"]["filename"]
     candidates = []
     if weights is not None:

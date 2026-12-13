@@ -12,19 +12,27 @@ import argparse
 import sys
 from pathlib import Path
 
-from dcvdetect.parameters import FINETUNE_PARAMETERS, PARAMETERS, default_for
+from dcvdetect.parameters import FINETUNE_PARAMETERS, NOT_APPLICABLE, PARAMETERS, default_for
 from dcvdetect.registry import select_model
 
 README = Path(__file__).resolve().parents[1] / "README.md"
 FINETUNE_DOC = Path(__file__).resolve().parents[1] / "docs" / "finetuning.md"
 START, END = "<!-- parameters:start -->", "<!-- parameters:end -->"
 FT_START, FT_END = "<!-- finetune-parameters:start -->", "<!-- finetune-parameters:end -->"
-COLUMNS = [("banc", "soma"), ("banc", "cell"), ("fafb", "soma"), ("fafb", "cell")]
+# (header, select_model arguments): the default model per dataset, then the preprint's v2 models
+COLUMNS = [
+    ("default, BANC", {"dataset": "banc"}),
+    ("default, FAFB", {"dataset": "fafb"}),
+    ("`dcv-banc-v2`", {"name": "dcv-banc-v2"}),
+    ("`dcv-fafb-v2`", {"name": "dcv-fafb-v2"}),
+]
 
 
 def _show(value):
     if value is None:
         return "none"
+    if value == NOT_APPLICABLE:
+        return NOT_APPLICABLE
     if isinstance(value, bool):
         return "off" if not value else "on"
     return f"`{value}`"
@@ -32,10 +40,10 @@ def _show(value):
 
 def table():
     """The markdown table (a string)."""
-    entries = [select_model(d, domain) for d, domain in COLUMNS]
+    entries = [select_model(**arguments) for _, arguments in COLUMNS]
     header = [
         "Python / CLI",
-        *[f"{d.upper()} {domain}" for d, domain in COLUMNS],
+        *[title for title, _ in COLUMNS],
         "unit",
         "what it changes",
         "when to change it",
@@ -47,8 +55,10 @@ def table():
             "| " + " | ".join([f"`{p.name}` / `{p.flag}`", *defaults, p.unit or "", p.effect, p.when]) + " |"
         )
     note = (
-        "Defaults come from each model's registry entry where models could differ; the four model "
-        "columns are the models `load_model(dataset, domain)` picks today."
+        "Defaults come from each model's registry entry where models could differ. The default "
+        f'model is `{entries[0]["name"]}` (`load_model("banc")` / `load_model("fafb")`); the '
+        "last two columns are the preprint's v2 models (`load_model(name=...)`). n/a: the setting "
+        "does not exist for that architecture."
     )
     return "\n".join(lines) + "\n\n" + note
 

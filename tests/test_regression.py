@@ -6,8 +6,8 @@
                        50 nm-filtered painting he scored against (its .zattrs carry
                        gt_min_diameter_px); the GCS copy holds the unfiltered painting, so
                        with it that test skips and only the metrics test runs.
-  weights              dcv-fafb-v2-cvf0 and dcv-fafb-v2, from the cache, $DCVDETECT_WEIGHTS
-                       or the GitHub release (public; a GitHub token is optional)
+  weights              dcv-fafb-v2-cvf0, dcv-fafb-v2 and joint_fafb_banc_v1-cvf0, from the cache,
+                       $DCVDETECT_WEIGHTS or the GitHub release (public; a GitHub token is optional)
 
 Skipped, with the reason, when either is missing.
 """
@@ -96,3 +96,48 @@ def test_metrics_reference_rows(cutout):
                 assert bool(metrics[column][i]) == expected, column
                 continue
             assert float(metrics[column][i]) == pytest.approx(expected, rel=1e-6, abs=1e-9), column
+
+
+# joint_fafb_banc_v1-cvf0 on dcvsoma51 (held out from fold 0) at its FAFB threshold 0.4, as the
+# cross-validation recorded it from nnU-Net's own prediction (KMD's scorer, the 50 nm-filtered
+# painting): voxel tp / fp / fn and painted / predicted / found / false objects
+JOINT_CVF0_DCVSOMA51_AT_04 = {
+    "voxel": (205848, 54563, 17388),
+    "objects": {"n_gt": 1785, "n_pred": 1756, "inst_tp": 1700, "inst_fp": 63},
+}
+
+
+def test_joint_cvf0_reproduces_nnunet_on_dcvsoma51(cutout):
+    """dcvdetect's native runtime gives the cross-validation's own score of nnU-Net's prediction.
+
+    The native and nnU-Net probabilities differ only by float rounding (nnU-Net predicted on a
+    GPU in float16), which moves a handful of the 2.6 million voxels across the threshold: the
+    tolerances allow for that and nothing more.
+    """
+    import zarr
+
+    if "gt_min_diameter_px" not in zarr.open(str(CUTOUT), mode="r").attrs:
+        pytest.skip(
+            "this dcvsoma51 copy has the unfiltered painting; the cross-validation scored the filtered one"
+        )
+    model = _model_for("joint_fafb_banc_v1-cvf0", "fafb")
+    assert model.threshold == 0.4
+    prob = model.predict(cutout["em"], voxel_size_nm=(40, 8, 8))
+    s = dcvdetect.evaluate(prob, cutout["labels_scored"], mask=cutout["mask"], thresholds=[0.4])
+    tp, fp, fn = JOINT_CVF0_DCVSOMA51_AT_04["voxel"]
+    assert float(s["voxel_precision"][0]) == pytest.approx(tp / (tp + fp), abs=2e-4)
+    assert float(s["voxel_recall"][0]) == pytest.approx(tp / (tp + fn), abs=2e-4)
+    objects = JOINT_CVF0_DCVSOMA51_AT_04["objects"]
+    assert int(s["n_gt"][0]) == objects["n_gt"]
+    assert abs(int(s["n_pred"][0]) - objects["n_pred"]) <= 2
+    found = objects["inst_tp"] / objects["n_gt"]
+    precision = objects["inst_tp"] / (objects["inst_tp"] + objects["inst_fp"])
+    assert float(s["object_recall"][0]) == pytest.approx(found, abs=2e-3)
+    assert float(s["object_precision"][0]) == pytest.approx(precision, abs=2e-3)
+
+
+def _model_for(name, dataset):
+    try:
+        return dcvdetect.load_model(name=name, dataset=dataset, device="cpu")
+    except Exception as error:  # not downloadable yet / offline: say why, then skip
+        pytest.skip(f"weights for {name} unavailable: {error}")

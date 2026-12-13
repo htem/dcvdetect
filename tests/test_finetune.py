@@ -148,7 +148,7 @@ def test_choose_start_prefers_the_better_model(random_model, random_network):
     blank = torch.nn.Sequential(torch.nn.Conv2d(3, 1, 1))
     torch.nn.init.zeros_(blank[0].weight)
     torch.nn.init.constant_(blank[0].bias, -10.0)  # predicts nothing
-    worse = DCVModel(select_model("fafb"), blank.eval(), "cpu", None)
+    worse = DCVModel(select_model(name="dcv-fafb-v2"), blank.eval(), "cpu", None)
     items = _items("mask", n=1)
     best, volumes, why, scores = choose_start(
         items, [worse, random_model], voxel_size_nm=(45, 8, 8), verbose=False

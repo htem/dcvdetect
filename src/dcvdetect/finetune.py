@@ -33,6 +33,12 @@ What happens, in order (docs/finetuning.md has the reasons):
      load_model needs: architecture, grid, threshold, parent model and its sha256, the data,
      the recipe, the dcvdetect version), report.json (start model against fine-tuned model
      on the validation volumes) and training_log.csv.
+
+Which models can be fine-tuned. This recipe trains KMD's U-Net, so it starts from the U-Net
+models (the preprint's v2: dcv-fafb-v2, dcv-banc-v2) or from scratch. The default detector
+since dcvdetect 2.0, joint_fafb_banc_v1, is an nnU-Net; fine-tuning it is not supported yet
+(its training pieces are in dcvdetect.models.nnunet2d), so start="auto", "fafb" and "banc"
+choose among the U-Net models, and an nnU-Net start model is refused.
 """
 
 import contextlib
@@ -57,7 +63,7 @@ from ._warnings import warn
 from .annotations import as_annotated_volume, split_volumes
 from .inference import predict_volume
 from .pointlabels import DISK_DIAMETER_NM, pseudo_label
-from .registry import list_models, select_model, sha256_file
+from .registry import entry_datasets, list_models, select_model, sha256_file
 from .scoring import (
     evaluate,
     evaluate_points,
@@ -259,6 +265,24 @@ def apply_gt_floor(labels, min_diameter_nm=GT_MIN_DIAMETER_NM, xy_nm=8.0):
 
 
 # ---------------------------------------------------------------------------- start model
+def _is_unet(entry):
+    return entry.get("architecture", {}).get("class", "UNet") == "UNet"
+
+
+def finetunable_models():
+    """The released production models this recipe can start from (the U-Net models)."""
+    return [e for e in list_models() if _is_unet(e)]
+
+
+def _check_finetunable(model):
+    if not _is_unet(model.entry):
+        raise NotImplementedError(
+            f"{model.entry['name']} is an nnU-Net model; fine-tuning supports the U-Net models "
+            f"({', '.join(e['name'] for e in finetunable_models())}) or start=None for now"
+        )
+    return model
+
+
 def _load_start(start, device):
     """start -> (DCVModel or None, registry entry or None, reason)."""
     from .model import DCVModel, load_model
@@ -266,13 +290,16 @@ def _load_start(start, device):
     if start is None or (isinstance(start, str) and start.lower() in ("none", "scratch")):
         return None, None, "trained from scratch (start=None)"
     if isinstance(start, DCVModel):
+        _check_finetunable(start)
         return start, start.entry, f"the model you passed ({start.entry['name']})"
     if isinstance(start, str) and start in ("fafb", "banc"):
-        model = load_model(start, device=str(device))
-        return model, model.entry, f"you asked for the {start.upper()} model"
+        entries = [e for e in finetunable_models() if start in entry_datasets(e)]
+        newest = max(entries, key=lambda e: e["release_date"])
+        model = load_model(name=newest["name"], device=str(device))
+        return model, model.entry, f"you asked for the {start.upper()} model ({newest['name']})"
     path = Path(start)
     if path.exists():
-        model = load_model(path, device=str(device))
+        model = _check_finetunable(load_model(path, device=str(device)))
         return model, model.entry, f"the model in {path}"
     raise ValueError(
         f"start must be 'auto', 'fafb', 'banc', None, a model folder or a DCVModel, not {start!r}"
@@ -819,7 +846,7 @@ def format_report(report):
 
 # ---------------------------------------------------------------------------- saving / loading
 def _default_postprocess_and_inference():
-    entry = select_model("banc")
+    entry = select_model(name="dcv-banc-v2")  # the U-Net's settings, for a model trained from scratch
     return (
         copy.deepcopy(entry["postprocess"]),
         copy.deepcopy(entry["inference"]),
@@ -987,7 +1014,7 @@ def finetune(
             train_volumes = [as_annotated_volume(i, voxel_size_nm, select_model("banc")) for i in train_items]
         else:
             candidates = []
-            for entry in list_models():
+            for entry in finetunable_models():
                 try:
                     from .model import load_model
 

@@ -9,7 +9,7 @@ Each cutout is one zarr (zarr v2) around one neuronal cell body:
 
 BANC: 46 cutouts bancdcvsoma000-049 (1500 x 1500 px); FAFB: 46 re-annotated cutouts
 dcvsomaN (588-1176 px square). Which cutout was held out from which model is in the
-registry entry's metrics sources and in dcv-segmentation train/dataset/.
+registry entry's metrics and in HELD_OUT / HELD_OUT_CV_FOLD_0 below.
 
 SOURCE is one switch. 'gcs' (now): gs://brain-and-nerve-cord_exports/dcv/ground_truth/,
 which is not public: it needs Google Application Default Credentials with read access
@@ -35,7 +35,21 @@ DATAVERSE_FILE_IDS: dict = {}
 SECTION_NM = {"banc": 45.0, "fafb": 40.0}
 DEFAULT_SOURCE = os.environ.get("DCVDETECT_GT_SOURCE", "gcs")
 
-# held out from the released v2 models (eval/results/*FINAL_soma_test): safe to score on
+# Cutouts a model never saw. joint_fafb_banc_v1 was trained on every cutout, so its held-out
+# scores come from its cross-validation fold models: fold 0's test cutouts are held out from
+# joint_fafb_banc_v1-cvf0 (and from dcv-fafb-v2-cvf0).
+HELD_OUT_CV_FOLD_0 = {
+    "fafb": ["dcvsoma169", "dcvsoma173", "dcvsoma26", "dcvsoma51", "dcvsoma88"],
+    "banc": [
+        "bancdcvsoma000",
+        "bancdcvsoma004",
+        "bancdcvsoma005",
+        "bancdcvsoma007",
+        "bancdcvsoma028",
+        "bancdcvsoma029",
+    ],
+}
+# held out from the released v2 models (eval/results/*FINAL_soma_test): safe to score them on
 HELD_OUT = {
     "banc": [
         "bancdcvsoma000",

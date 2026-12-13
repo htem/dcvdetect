@@ -7,7 +7,7 @@
     dcvdetect triage  run.zarr EM --dataset banc [--weights W] [--threshold T]
     dcvdetect finetune A.zarr B.zarr ... --voxel-size Z Y X --out-dir my_model
     dcvdetect finetune --manifest annotations.json --out-dir my_model [--dry-run]
-    dcvdetect example banc                             score the BANC model on ground truth
+    dcvdetect example banc                             score the default model's recipe on ground truth
 
 Every command that runs a model takes --model-path my_model for a fine-tuned model.
 
@@ -28,11 +28,16 @@ def _add_model_options(p):
         "--dataset",
         choices=["banc", "fafb"],
         default="banc",
-        help="model trained on BANC (default) or FAFB EM",
+        help="the connectome your EM resembles: BANC (default) or FAFB. Sets the model's threshold, "
+        "section thickness and 4 nm rule (the default model, joint_fafb_banc_v1, serves both)",
     )
     p.add_argument("--domain", choices=["soma", "cell"], default="soma")
     p.add_argument("--version", default="latest")
-    p.add_argument("--model-name", default=None, help="exact registry name instead")
+    p.add_argument(
+        "--model-name",
+        default=None,
+        help="exact registry name instead, e.g. dcv-banc-v2 / dcv-fafb-v2 (the preprint's models)",
+    )
     p.add_argument("--weights", default=None, help="local weights file")
     p.add_argument(
         "--model-path",
@@ -260,9 +265,12 @@ def parse_args(argv=None):
     )
     p.add_argument("--quiet", action="store_true")
 
-    p = sub.add_parser("example", help="run a model on held-out ground truth and score it")
+    p = sub.add_parser(
+        "example",
+        help="score the default model's recipe on held-out BANC ground truth (its fold-0 model)",
+    )
     p.add_argument("dataset", choices=["banc"])
-    p.add_argument("--cutouts", nargs="+", default=["bancdcvsoma000", "bancdcvsoma040"])
+    p.add_argument("--cutouts", nargs="+", default=["bancdcvsoma000", "bancdcvsoma004"])
     p.add_argument("--out-dir", default="dcvdetect_example")
     p.add_argument("--device", default=None)
     return parser.parse_args(argv)
@@ -293,15 +301,23 @@ def _load_model(args):
 def cmd_models(args):
     import dcvdetect
 
-    for entry in dcvdetect.list_models():
-        cv = entry.get("metrics", {}).get("cross_validation", {})
-        print(
-            f"{entry['name']:<14} {entry['dataset']:<5} v{entry['version']:<6} "
-            f"{entry['release_date']}  {'+'.join(entry['domains']):<9} threshold "
-            f"{entry['threshold']}  CV voxel P/R {cv.get('voxel_precision')}/"
-            f"{cv.get('voxel_recall')}  object P/R "
-            f"{cv.get('object_precision_detected_over_predicted')}/{cv.get('object_recall')}"
-        )
+    from .registry import entry_datasets, resolve_entry
+
+    print("model               dataset version released    threshold  CV object P / R / F1")
+    for raw in dcvdetect.list_models():
+        for dataset in entry_datasets(raw):
+            entry = resolve_entry(raw, dataset)
+            cv = entry.get("metrics", {}).get("cross_validation", {})
+            if "one_to_one_iou25" in cv:
+                o = cv["one_to_one_iou25"]
+                scores = f"{o['precision']:.3f} / {o['recall']:.3f} / {o['f1']:.3f} (one-to-one, IoU >= 0.25)"
+            else:
+                p, r = cv.get("object_precision"), cv.get("object_recall")
+                scores = f"{p:.3f} / {r:.3f} / {2 * p * r / (p + r):.3f} (KMD's scorer)" if p and r else "-"
+            print(
+                f"{entry['name']:<19} {dataset:<7} {entry['version']:<7} {entry['release_date']}  "
+                f"{entry['threshold']:<9}  {scores}"
+            )
 
 
 def cmd_preview(args):
@@ -481,10 +497,12 @@ def cmd_triage(args):
     table_path = next((run / f"dcvs{s}" for s in (".parquet", ".csv") if (run / f"dcvs{s}").exists()), None)
     if table_path is None:
         raise SystemExit(f"{run} has no dcvs.csv or dcvs.parquet")
-    try:
-        detected_with = dcvdetect.select_model(name=provenance.get("model"))["dataset"]
-    except KeyError:
-        detected_with = None
+    detected_with = provenance.get("dataset")
+    if detected_with is None:  # runs written before dcvdetect 2.0 name a one-dataset model
+        try:
+            detected_with = dcvdetect.select_model(name=provenance.get("model"))["dataset"]
+        except (KeyError, ValueError):
+            detected_with = None
     dataset = args.dataset or detected_with
     if dataset not in ("banc", "fafb"):
         raise SystemExit("the run does not say which detector made it; choose --dataset banc or fafb")

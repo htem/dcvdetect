@@ -108,7 +108,8 @@ PARAMETERS = [
         "predict",
         None,
         "tiles",
-        "Tiles per forward pass (default 4 on GPU, 1 on CPU). Speed and memory only.",
+        "Tiles (U-Net) or 512 px patches (nnU-Net) per forward pass (default 4 on GPU, 1 on CPU). "
+        "Speed and memory only.",
         "Out of GPU memory (lower) or a large GPU (raise).",
         int,
     ),
@@ -117,7 +118,7 @@ PARAMETERS = [
         "predict",
         4096,
         "px (8 nm grid)",
-        "Size of the xy block read at a time (multiple of 1024). Memory only.",
+        "Size of the xy block read at a time (U-Net: a multiple of 1024). Memory only.",
         "Little memory (lower) or a fast remote source (raise).",
         int,
     ),
@@ -126,10 +127,21 @@ PARAMETERS = [
         "predict",
         "registry:inference.margin_px",
         "px (8 nm grid)",
-        "Context discarded around each 1024 px tile. Smaller is faster but changes "
-        "probabilities near tile edges (warns below 64).",
+        "U-Net (v2) models only: context discarded around each 1024 px tile. Smaller is faster "
+        "but changes probabilities near tile edges (warns below 64).",
         "Almost never.",
         int,
+    ),
+    Parameter(
+        "tta",
+        "predict",
+        "registry:inference.tta",
+        "",
+        "nnU-Net models only: average each patch with its mirror images (test-time augmentation), "
+        "as evaluated. 'off' is about 4x faster but less accurate (more false objects).",
+        "Speed over exactness.",
+        str,
+        ("on", "off"),
     ),
     Parameter(
         "num_workers",
@@ -145,7 +157,8 @@ PARAMETERS = [
         "predict",
         "fp32",
         "",
-        "'fp16' is faster on a GPU; all published numbers are fp32.",
+        "'fp16' (float16 autocast) is faster on a GPU. v2's published numbers are fp32; the joint "
+        "model's cross-validation ran nnU-Net's float16 autocast, and fp32 gives the same calls.",
         "Speed over exactness.",
         str,
         ("fp32", "fp16"),
@@ -182,12 +195,21 @@ PARAMETERS = [
 ]
 
 
+NOT_APPLICABLE = "n/a"
+
+
 def default_for(parameter, entry):
-    """The parameter's default for one registry entry."""
+    """The parameter's default for one (resolved) registry entry; NOT_APPLICABLE when the
+    entry has no such setting (e.g. margin_px of an nnU-Net model)."""
     if isinstance(parameter.default, str) and parameter.default.startswith("registry:"):
         value = entry
         for key in parameter.default[len("registry:") :].split("."):
-            value = value[int(key)] if isinstance(value, list) else value[key]
+            try:
+                value = value[int(key)] if isinstance(value, list) else value[key]
+            except (KeyError, IndexError, TypeError):
+                return NOT_APPLICABLE
+        if parameter.name == "tta" and isinstance(value, bool):
+            return "on" if value else "off"
         return value
     return parameter.default
 

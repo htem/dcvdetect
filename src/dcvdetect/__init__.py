@@ -1,12 +1,14 @@
 """dcvdetect: find dense core vesicles (DCVs) in fly electron microscopy.
 
-The detectors are the 2.5D U-Nets trained by Kevin Delgado (KMD) on the FAFB and BANC
-connectomes, packaged with exactly the inference, instance segmentation and per-DCV
-metrics used for the published DCV tables.
+The default detector, joint_fafb_banc_v1, is one nnU-Net 2D model trained on the FAFB and
+BANC ground truth together, run natively (dcvdetect.models.nnunet2d). The preprint's
+detectors, the 2.5D U-Nets trained by Kevin Delgado (KMD) on each connectome (dcv-fafb-v2,
+dcv-banc-v2), load by name with exactly the inference used for the published DCV tables.
+All share the instance segmentation and per-DCV metrics.
 
     import dcvdetect
     dcvdetect.list_models()
-    model = dcvdetect.load_model(dataset="banc")            # newest BANC model
+    model = dcvdetect.load_model(dataset="banc")            # the default model, BANC settings
     prob, dcvs = model.detect(em, voxel_size_nm=(45, 8, 8))  # em: (z, y, x) uint8
     dcvs.table                                               # one row per DCV
 
@@ -32,7 +34,7 @@ from .table import Table
 from .triage import TriageModel, list_triage_models, load_triage, select_triage_model, triage
 from .volume import open_volume
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 __all__ = [
     "PRESETS",
     "AnnotatedVolume",
@@ -89,7 +91,8 @@ def detect(
     ----------
     em : array (z, y, x), path or URL
     voxel_size_nm : (z, y, x) nm
-    dataset, domain, version : which released model (see load_model)
+    dataset, domain, version : which released model (see load_model); dataset also sets the
+        default model's threshold and grid
     metrics : also measure every DCV section
 
     Returns
@@ -98,7 +101,7 @@ def detect(
 
     Example
     -------
-    >>> prob, dcvs = dcvdetect.detect(em, voxel_size_nm=(45, 8, 8), dataset="banc")
+    >>> prob, dcvs = dcvdetect.detect(em, voxel_size_nm=(45, 8, 8), dataset="banc")  # joint_fafb_banc_v1
     >>> print(len(dcvs.table), "DCVs")
     """
     model = load_model(dataset=dataset, domain=domain, version=version, device=device, weights=weights)

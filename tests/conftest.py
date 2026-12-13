@@ -1,4 +1,6 @@
-"""Shared fixtures: a tiny random-weight model and small synthetic volumes (no downloads)."""
+"""Shared fixtures: tiny random-weight models and small synthetic volumes (no downloads)."""
+
+import copy
 
 import numpy as np
 import pytest
@@ -20,8 +22,51 @@ def random_network():
 
 @pytest.fixture(scope="session")
 def random_model(random_network):
-    """A DCVModel around the random network, with the real BANC registry entry."""
-    return DCVModel(select_model("banc"), random_network, "cpu", None)
+    """A DCVModel around the random U-Net, with the real dcv-banc-v2 registry entry."""
+    return DCVModel(select_model(name="dcv-banc-v2"), random_network, "cpu", None)
+
+
+# a 3-stage nnU-Net PlainConvUNet with 4-16 features: the joint model's code path, in milliseconds
+TINY_NNUNET_KWARGS = {
+    "n_stages": 3,
+    "features_per_stage": [4, 8, 16],
+    "conv_op": "torch.nn.modules.conv.Conv2d",
+    "kernel_sizes": [[3, 3]] * 3,
+    "strides": [[1, 1], [2, 2], [2, 2]],
+    "n_conv_per_stage": [1, 1, 1],
+    "n_conv_per_stage_decoder": [1, 1],
+    "conv_bias": True,
+    "norm_op": "torch.nn.modules.instancenorm.InstanceNorm2d",
+    "norm_op_kwargs": {"eps": 1e-05, "affine": True},
+    "dropout_op": None,
+    "dropout_op_kwargs": None,
+    "nonlin": "torch.nn.LeakyReLU",
+    "nonlin_kwargs": {"inplace": True},
+}
+
+
+def tiny_nnunet_entry(dataset="banc", patch=64):
+    """The real joint_fafb_banc_v1 entry for one dataset, with a tiny network and 64 px patches."""
+    entry = copy.deepcopy(select_model(dataset))
+    entry["architecture"] = dict(entry["architecture"], arch_kwargs=copy.deepcopy(TINY_NNUNET_KWARGS))
+    entry["inference"] = dict(entry["inference"], patch_size=[patch, patch])
+    return entry
+
+
+@pytest.fixture(scope="session")
+def tiny_nnunet():
+    """(entry, network): a tiny random-weight nnU-Net with the joint model's BANC entry."""
+    from dcvdetect.models import nnunet2d
+
+    torch.manual_seed(0)
+    entry = tiny_nnunet_entry("banc")
+    return entry, nnunet2d.build_network(entry["architecture"]).eval()
+
+
+@pytest.fixture(scope="session")
+def tiny_nnunet_model(tiny_nnunet):
+    entry, network = tiny_nnunet
+    return DCVModel(entry, network, "cpu", None)
 
 
 @pytest.fixture

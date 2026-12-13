@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dcvdetect"
-version = "1.0.0"
+version = "2.0.0"
 description = "Detect and measure dense core vesicles (DCVs) in fly electron microscopy with the FAFB and BANC DCV models"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,8 +13,9 @@ authors = [
     { name = "Alexander Shakeel Bates" },
     { name = "Wei-Chung Allen Lee" },
 ]
-# MIT (LICENSE). Vendored VesiclePy / PyTorch Connectomics code: MIT, texts in LICENSES/.
-license = "MIT"
+# MIT (LICENSE). Vendored VesiclePy / PyTorch Connectomics code: MIT; re-implemented nnU-Net
+# inference and loss code (models/nnunet2d.py): Apache-2.0. Texts in LICENSES/.
+license = "MIT AND Apache-2.0"
 license-files = ["LICENSE", "LICENSES/*"]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -30,6 +31,9 @@ dependencies = [
     "zarr>=2.16",
     # exact polygon geometry for the metrics (core_area); without it KMD's code falls back to a raster
     "shapely>=2",
+    # the network of the nnU-Net models (joint_fafb_banc_v1), pinned to the version it was trained with;
+    # 0.3.1 needs only torch and numpy (later versions add timm and einops)
+    "dynamic-network-architectures==0.3.1",
 ]
 
 [project.optional-dependencies]

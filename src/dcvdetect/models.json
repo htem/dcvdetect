@@ -1,7 +1,419 @@
 {
-  "schema_version": 1,
-  "about": "Released dcvdetect models. One entry per model; 'latest' = newest release_date among role 'production' for a dataset and domain. Written by dcv-segmentation release/export_to_dcvdetect.py; see README 'How versions work'.",
+  "schema_version": 2,
+  "about": "Released dcvdetect models. One entry per model; 'latest' = newest release_date among role 'production' for a dataset and domain. Schema 2: an entry serves one dataset ('dataset', the v2 models) or several ('datasets', with per-dataset threshold, grid, input and metrics under 'per_dataset'); dcvdetect.select_model resolves it for one dataset. Written by the exporters of the DCV detector training code (U-Net: export_to_dcvdetect.py; nnU-Net: export_nnunet_to_dcvdetect.py); see README 'Models and versions'.",
   "models": [
+    {
+      "name": "joint_fafb_banc_v1",
+      "datasets": [
+        "fafb",
+        "banc"
+      ],
+      "domains": [
+        "soma",
+        "cell"
+      ],
+      "version": "1.0.0",
+      "release_date": "2026-12-12",
+      "role": "production",
+      "description": "joint FAFB + BANC DCV detector: nnU-Net 2D (3 sections in as channels, centre section out), one model for both connectomes and for soma and whole-cell DCVs",
+      "training_data": "FAFB v14 and BANC EM at 8 nm: every painted section of the 46 FAFB and 46 BANC soma cutouts and of the whole-cell cutouts of the v2 training and validation split (8 FAFB, 4 BANC), 1,256 sections; nnU-Net fold 'all'",
+      "z_context": 3,
+      "architecture": {
+        "class": "nnUNet2D",
+        "network_class_name": "dynamic_network_architectures.architectures.unet.PlainConvUNet",
+        "in_channels": 3,
+        "out_channels": 2,
+        "arch_kwargs": {
+          "n_stages": 8,
+          "features_per_stage": [
+            32,
+            64,
+            128,
+            256,
+            512,
+            512,
+            512,
+            512
+          ],
+          "conv_op": "torch.nn.modules.conv.Conv2d",
+          "kernel_sizes": [
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ]
+          ],
+          "strides": [
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ]
+          ],
+          "n_conv_per_stage": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "n_conv_per_stage_decoder": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "conv_bias": true,
+          "norm_op": "torch.nn.modules.instancenorm.InstanceNorm2d",
+          "norm_op_kwargs": {
+            "eps": 1e-05,
+            "affine": true
+          },
+          "dropout_op": null,
+          "dropout_op_kwargs": null,
+          "nonlin": "torch.nn.LeakyReLU",
+          "nonlin_kwargs": {
+            "inplace": true
+          }
+        },
+        "arch_kwargs_requires_import": [
+          "conv_op",
+          "norm_op",
+          "dropout_op",
+          "nonlin"
+        ],
+        "dynamic_network_architectures_version": "0.3.1",
+        "parameters": 46325134
+      },
+      "inference": {
+        "framework": "nnU-Net v2 2d (run natively by dcvdetect.models.nnunet2d)",
+        "patch_size": [
+          512,
+          512
+        ],
+        "tile_step_size": 0.5,
+        "gaussian_sigma_scale": 0.125,
+        "gaussian_value_scaling_factor": 10.0,
+        "mirror_axes": [
+          0,
+          1
+        ],
+        "tta": true,
+        "normalization": "ZScoreNormalization per case and channel",
+        "crop_to_nonzero": true,
+        "channels": {
+          "0": "em_z_minus_1",
+          "1": "em_z",
+          "2": "em_z_plus_1"
+        },
+        "output": "softmax; class 1 (dcv) is the probability",
+        "quantization": "round"
+      },
+      "postprocess": {
+        "seed_min_distance_nm": 32.0,
+        "seed_smooth_sigma_nm": 8.0,
+        "stitch_iou": 0.15,
+        "stitch_min_overlap_px": 3,
+        "min_diameter_nm": 50.0,
+        "presets": [
+          "production",
+          "evaluation"
+        ]
+      },
+      "per_dataset": {
+        "fafb": {
+          "threshold": 0.4,
+          "threshold_rationale": "best pooled one-to-one object F1 (IoU >= 0.25) on the cross-validation threshold grid",
+          "voxel_size_nm": [
+            40.0,
+            8.0,
+            8.0
+          ],
+          "input": {
+            "normalization": "per 3-section case and channel: (x - mean) / std over the case's non-zero bounding box (nnU-Net ZScoreNormalization); z neighbours replicated at the volume's edges",
+            "downsample": "mean",
+            "em_source": "FAFB v14 8 nm mip (flywire/fafbv14 on BossDB)"
+          },
+          "metrics": {
+            "cross_validation": {
+              "threshold": 0.4,
+              "n_cutouts": 46,
+              "folds": [
+                0,
+                1,
+                2,
+                3,
+                4
+              ],
+              "n_gt_objects": 10105,
+              "voxel_precision": 0.8723,
+              "voxel_recall": 0.8545,
+              "object_precision": 0.9203,
+              "object_precision_detected_over_predicted": 0.9093,
+              "object_recall": 0.8937,
+              "one_to_one_iou25": {
+                "precision": 0.8934,
+                "recall": 0.8781,
+                "f1": 0.8857,
+                "tp": 8873,
+                "fp": 1059,
+                "fn": 1232
+              },
+              "one_to_one_iou50": {
+                "precision": 0.8235,
+                "recall": 0.8094,
+                "f1": 0.8164,
+                "tp": 8179,
+                "fp": 1753,
+                "fn": 1926
+              },
+              "kmd_scorer": {
+                "precision": 0.9203,
+                "recall": 0.8937,
+                "f1": 0.9068,
+                "precision_detected_over_predicted": 0.9093,
+                "n_gt": 10105,
+                "n_pred": 9932,
+                "inst_tp": 9031,
+                "inst_fp": 782,
+                "inst_fn": 1074
+              },
+              "voxel": {
+                "precision": 0.8723,
+                "recall": 0.8545,
+                "f1": 0.8633,
+                "tp": 2754327,
+                "fp": 403209,
+                "fn": 468976
+              },
+              "diameter_ratio_pred_over_painted": 1.0106,
+              "best_threshold_one_to_one_iou25": {
+                "threshold": 0.4,
+                "precision": 0.8934,
+                "recall": 0.8781,
+                "f1": 0.8857
+              },
+              "best_threshold_kmd_scorer": {
+                "threshold": 0.02,
+                "on_grid_edge": true,
+                "precision": 0.8952,
+                "recall": 0.9193,
+                "f1": 0.9071
+              },
+              "threshold_grid": [
+                0.02,
+                0.05,
+                0.1,
+                0.2,
+                0.3,
+                0.4,
+                0.5,
+                0.6,
+                0.7,
+                0.75,
+                0.8,
+                0.85,
+                0.9,
+                0.95
+              ],
+              "harness_count_mismatches": 0,
+              "scoring": {
+                "kmd_scorer": "a painted DCV is found when >= 25% of its voxels are predicted; a predicted object is false only if it touches no painted voxel (object precision = found / (found + false))",
+                "one_to_one": "each predicted object matches at most one painted DCV, greedily on 3D IoU (>= 0.25 or >= 0.5)",
+                "instances": "the deployed watershed and stitching at 8 nm (dcvdetect preset 'evaluation'); 50 nm floor; painted objects under 50 nm removed; cell_seg less a 64 px border scored",
+                "diameter_ratio": "median predicted / median painted apparent diameter (largest section)"
+              },
+              "note": "pooled over the folds: each cutout predicted by a model trained with the same recipe on the other folds' cutouts (80%), never on it; this measures the recipe, not this checkpoint"
+            }
+          }
+        },
+        "banc": {
+          "threshold": 0.6,
+          "threshold_rationale": "best pooled one-to-one object F1 (IoU >= 0.25) on the cross-validation threshold grid",
+          "voxel_size_nm": [
+            45.0,
+            8.0,
+            8.0
+          ],
+          "input": {
+            "normalization": "per 3-section case and channel: (x - mean) / std over the case's non-zero bounding box (nnU-Net ZScoreNormalization); z neighbours replicated at the volume's edges",
+            "downsample": "decimate",
+            "em_source": "BANC EM-4nm decimated [::2, ::2] to 8 nm"
+          },
+          "metrics": {
+            "cross_validation": {
+              "threshold": 0.6,
+              "n_cutouts": 46,
+              "folds": [
+                0,
+                1,
+                2,
+                3,
+                4
+              ],
+              "n_gt_objects": 13300,
+              "voxel_precision": 0.8122,
+              "voxel_recall": 0.7381,
+              "object_precision": 0.8248,
+              "object_precision_detected_over_predicted": 0.8036,
+              "object_recall": 0.8292,
+              "one_to_one_iou25": {
+                "precision": 0.7728,
+                "recall": 0.7974,
+                "f1": 0.7849,
+                "tp": 10606,
+                "fp": 3118,
+                "fn": 2694
+              },
+              "one_to_one_iou50": {
+                "precision": 0.6596,
+                "recall": 0.6806,
+                "f1": 0.6699,
+                "tp": 9052,
+                "fp": 4672,
+                "fn": 4248
+              },
+              "kmd_scorer": {
+                "precision": 0.8248,
+                "recall": 0.8292,
+                "f1": 0.827,
+                "precision_detected_over_predicted": 0.8036,
+                "n_gt": 13300,
+                "n_pred": 13724,
+                "inst_tp": 11028,
+                "inst_fp": 2342,
+                "inst_fn": 2272
+              },
+              "voxel": {
+                "precision": 0.8122,
+                "recall": 0.7381,
+                "f1": 0.7733,
+                "tp": 2525225,
+                "fp": 583990,
+                "fn": 896236
+              },
+              "diameter_ratio_pred_over_painted": 1.0334,
+              "best_threshold_one_to_one_iou25": {
+                "threshold": 0.6,
+                "precision": 0.7728,
+                "recall": 0.7974,
+                "f1": 0.7849
+              },
+              "best_threshold_kmd_scorer": {
+                "threshold": 0.6,
+                "on_grid_edge": false,
+                "precision": 0.8248,
+                "recall": 0.8292,
+                "f1": 0.827
+              },
+              "threshold_grid": [
+                0.02,
+                0.05,
+                0.1,
+                0.2,
+                0.3,
+                0.4,
+                0.5,
+                0.6,
+                0.7,
+                0.75,
+                0.8,
+                0.85,
+                0.9,
+                0.95
+              ],
+              "harness_count_mismatches": 0,
+              "scoring": {
+                "kmd_scorer": "a painted DCV is found when >= 25% of its voxels are predicted; a predicted object is false only if it touches no painted voxel (object precision = found / (found + false))",
+                "one_to_one": "each predicted object matches at most one painted DCV, greedily on 3D IoU (>= 0.25 or >= 0.5)",
+                "instances": "the deployed watershed and stitching at 8 nm (dcvdetect preset 'evaluation'); 50 nm floor; painted objects under 50 nm removed; cell_seg less a 64 px border scored",
+                "diameter_ratio": "median predicted / median painted apparent diameter (largest section)"
+              },
+              "note": "pooled over the folds: each cutout predicted by a model trained with the same recipe on the other folds' cutouts (80%), never on it; this measures the recipe, not this checkpoint"
+            }
+          }
+        }
+      },
+      "source": {
+        "framework": "nnU-Net v2 (nnunetv2 2.5.1), configuration 2d",
+        "dataset": "Dataset503_DCVjoint",
+        "trainer": "nnUNetTrainer_250epochs",
+        "plans": "nnUNetPlans",
+        "fold": "all",
+        "epochs": null,
+        "checkpoint": "nnUNetTrainer_250epochs__nnUNetPlans__2d/fold_all/checkpoint_final.pth",
+        "checkpoint_sha256": null
+      },
+      "weights": {
+        "repo": "htem/dcvdetect",
+        "release_tag": "v2.0.0",
+        "filename": "joint_fafb_banc_v1.pt",
+        "url": "https://github.com/htem/dcvdetect/releases/download/v2.0.0/joint_fafb_banc_v1.pt",
+        "sha256": null,
+        "size_bytes": null,
+        "pending": "exported after the all-data training finishes: rerun this script with --fold all and without --pending-weights"
+      }
+    },
     {
       "name": "dcv-fafb-v2",
       "dataset": "fafb",
@@ -522,6 +934,409 @@
       "code": {
         "vendored_from_commit": "a281e172315742c051db24892d3287cce059ec2b",
         "source_fingerprint": "448c52f4e497969c9d055a5666016c4f05e3c5c36a3e5aaa901ca3e2408b95b9"
+      }
+    },
+    {
+      "name": "joint_fafb_banc_v1-cvf0",
+      "datasets": [
+        "fafb",
+        "banc"
+      ],
+      "domains": [
+        "soma",
+        "cell"
+      ],
+      "version": "1.0.0",
+      "release_date": "2026-12-12",
+      "role": "cross_validation_fold",
+      "description": "joint_fafb_banc_v1 cross-validation fold 0 model (for tests and the parity check, not for use)",
+      "training_data": "the same recipe trained without cross-validation fold 0's test cutouts (KMD's folds; fold 0 includes dcvsoma51 and bancdcvsoma000)",
+      "z_context": 3,
+      "architecture": {
+        "class": "nnUNet2D",
+        "network_class_name": "dynamic_network_architectures.architectures.unet.PlainConvUNet",
+        "in_channels": 3,
+        "out_channels": 2,
+        "arch_kwargs": {
+          "n_stages": 8,
+          "features_per_stage": [
+            32,
+            64,
+            128,
+            256,
+            512,
+            512,
+            512,
+            512
+          ],
+          "conv_op": "torch.nn.modules.conv.Conv2d",
+          "kernel_sizes": [
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              3,
+              3
+            ]
+          ],
+          "strides": [
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ]
+          ],
+          "n_conv_per_stage": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "n_conv_per_stage_decoder": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "conv_bias": true,
+          "norm_op": "torch.nn.modules.instancenorm.InstanceNorm2d",
+          "norm_op_kwargs": {
+            "eps": 1e-05,
+            "affine": true
+          },
+          "dropout_op": null,
+          "dropout_op_kwargs": null,
+          "nonlin": "torch.nn.LeakyReLU",
+          "nonlin_kwargs": {
+            "inplace": true
+          }
+        },
+        "arch_kwargs_requires_import": [
+          "conv_op",
+          "norm_op",
+          "dropout_op",
+          "nonlin"
+        ],
+        "dynamic_network_architectures_version": "0.3.1",
+        "parameters": 46325134
+      },
+      "inference": {
+        "framework": "nnU-Net v2 2d (run natively by dcvdetect.models.nnunet2d)",
+        "patch_size": [
+          512,
+          512
+        ],
+        "tile_step_size": 0.5,
+        "gaussian_sigma_scale": 0.125,
+        "gaussian_value_scaling_factor": 10.0,
+        "mirror_axes": [
+          0,
+          1
+        ],
+        "tta": true,
+        "normalization": "ZScoreNormalization per case and channel",
+        "crop_to_nonzero": true,
+        "channels": {
+          "0": "em_z_minus_1",
+          "1": "em_z",
+          "2": "em_z_plus_1"
+        },
+        "output": "softmax; class 1 (dcv) is the probability",
+        "quantization": "round"
+      },
+      "postprocess": {
+        "seed_min_distance_nm": 32.0,
+        "seed_smooth_sigma_nm": 8.0,
+        "stitch_iou": 0.15,
+        "stitch_min_overlap_px": 3,
+        "min_diameter_nm": 50.0,
+        "presets": [
+          "production",
+          "evaluation"
+        ]
+      },
+      "per_dataset": {
+        "fafb": {
+          "threshold": 0.4,
+          "threshold_rationale": "set to 0.4 by the exporter",
+          "voxel_size_nm": [
+            40.0,
+            8.0,
+            8.0
+          ],
+          "input": {
+            "normalization": "per 3-section case and channel: (x - mean) / std over the case's non-zero bounding box (nnU-Net ZScoreNormalization); z neighbours replicated at the volume's edges",
+            "downsample": "mean",
+            "em_source": "FAFB v14 8 nm mip (flywire/fafbv14 on BossDB)"
+          },
+          "metrics": {
+            "cross_validation": {
+              "threshold": 0.4,
+              "n_cutouts": 5,
+              "folds": [
+                0
+              ],
+              "n_gt_objects": 1801,
+              "voxel_precision": 0.7824,
+              "voxel_recall": 0.9158,
+              "object_precision": 0.9536,
+              "object_precision_detected_over_predicted": 0.9574,
+              "object_recall": 0.9478,
+              "one_to_one_iou25": {
+                "precision": 0.9417,
+                "recall": 0.9323,
+                "f1": 0.9369,
+                "tp": 1679,
+                "fp": 104,
+                "fn": 122
+              },
+              "one_to_one_iou50": {
+                "precision": 0.8693,
+                "recall": 0.8606,
+                "f1": 0.865,
+                "tp": 1550,
+                "fp": 233,
+                "fn": 251
+              },
+              "kmd_scorer": {
+                "precision": 0.9536,
+                "recall": 0.9478,
+                "f1": 0.9507,
+                "precision_detected_over_predicted": 0.9574,
+                "n_gt": 1801,
+                "n_pred": 1783,
+                "inst_tp": 1707,
+                "inst_fp": 83,
+                "inst_fn": 94
+              },
+              "voxel": {
+                "precision": 0.7824,
+                "recall": 0.9158,
+                "f1": 0.8438,
+                "tp": 206848,
+                "fp": 57545,
+                "fn": 19014
+              },
+              "diameter_ratio_pred_over_painted": 1.0746,
+              "best_threshold_one_to_one_iou25": {
+                "threshold": 0.4,
+                "precision": 0.9417,
+                "recall": 0.9323,
+                "f1": 0.9369
+              },
+              "best_threshold_kmd_scorer": {
+                "threshold": 0.02,
+                "on_grid_edge": true,
+                "precision": 0.9406,
+                "recall": 0.9678,
+                "f1": 0.954
+              },
+              "threshold_grid": [
+                0.02,
+                0.05,
+                0.1,
+                0.2,
+                0.3,
+                0.4,
+                0.5,
+                0.6,
+                0.7,
+                0.75,
+                0.8,
+                0.85,
+                0.9,
+                0.95
+              ],
+              "harness_count_mismatches": 0,
+              "scoring": {
+                "kmd_scorer": "a painted DCV is found when >= 25% of its voxels are predicted; a predicted object is false only if it touches no painted voxel (object precision = found / (found + false))",
+                "one_to_one": "each predicted object matches at most one painted DCV, greedily on 3D IoU (>= 0.25 or >= 0.5)",
+                "instances": "the deployed watershed and stitching at 8 nm (dcvdetect preset 'evaluation'); 50 nm floor; painted objects under 50 nm removed; cell_seg less a 64 px border scored",
+                "diameter_ratio": "median predicted / median painted apparent diameter (largest section)"
+              },
+              "note": "pooled over the folds: each cutout predicted by a model trained with the same recipe on the other folds' cutouts (80%), never on it; this measures the recipe, not this checkpoint"
+            }
+          }
+        },
+        "banc": {
+          "threshold": 0.6,
+          "threshold_rationale": "set to 0.6 by the exporter",
+          "voxel_size_nm": [
+            45.0,
+            8.0,
+            8.0
+          ],
+          "input": {
+            "normalization": "per 3-section case and channel: (x - mean) / std over the case's non-zero bounding box (nnU-Net ZScoreNormalization); z neighbours replicated at the volume's edges",
+            "downsample": "decimate",
+            "em_source": "BANC EM-4nm decimated [::2, ::2] to 8 nm"
+          },
+          "metrics": {
+            "cross_validation": {
+              "threshold": 0.6,
+              "n_cutouts": 6,
+              "folds": [
+                0
+              ],
+              "n_gt_objects": 2359,
+              "voxel_precision": 0.7666,
+              "voxel_recall": 0.7904,
+              "object_precision": 0.8599,
+              "object_precision_detected_over_predicted": 0.8669,
+              "object_recall": 0.8584,
+              "one_to_one_iou25": {
+                "precision": 0.8365,
+                "recall": 0.8283,
+                "f1": 0.8324,
+                "tp": 1954,
+                "fp": 382,
+                "fn": 405
+              },
+              "one_to_one_iou50": {
+                "precision": 0.7367,
+                "recall": 0.7295,
+                "f1": 0.7331,
+                "tp": 1721,
+                "fp": 615,
+                "fn": 638
+              },
+              "kmd_scorer": {
+                "precision": 0.8599,
+                "recall": 0.8584,
+                "f1": 0.8591,
+                "precision_detected_over_predicted": 0.8669,
+                "n_gt": 2359,
+                "n_pred": 2336,
+                "inst_tp": 2025,
+                "inst_fp": 330,
+                "inst_fn": 334
+              },
+              "voxel": {
+                "precision": 0.7666,
+                "recall": 0.7904,
+                "f1": 0.7783,
+                "tp": 292852,
+                "fp": 89176,
+                "fn": 77675
+              },
+              "diameter_ratio_pred_over_painted": 1.0305,
+              "best_threshold_one_to_one_iou25": {
+                "threshold": 0.5,
+                "precision": 0.834,
+                "recall": 0.8351,
+                "f1": 0.8346
+              },
+              "best_threshold_kmd_scorer": {
+                "threshold": 0.3,
+                "on_grid_edge": false,
+                "precision": 0.8464,
+                "recall": 0.8809,
+                "f1": 0.8633
+              },
+              "threshold_grid": [
+                0.02,
+                0.05,
+                0.1,
+                0.2,
+                0.3,
+                0.4,
+                0.5,
+                0.6,
+                0.7,
+                0.75,
+                0.8,
+                0.85,
+                0.9,
+                0.95
+              ],
+              "harness_count_mismatches": 0,
+              "scoring": {
+                "kmd_scorer": "a painted DCV is found when >= 25% of its voxels are predicted; a predicted object is false only if it touches no painted voxel (object precision = found / (found + false))",
+                "one_to_one": "each predicted object matches at most one painted DCV, greedily on 3D IoU (>= 0.25 or >= 0.5)",
+                "instances": "the deployed watershed and stitching at 8 nm (dcvdetect preset 'evaluation'); 50 nm floor; painted objects under 50 nm removed; cell_seg less a 64 px border scored",
+                "diameter_ratio": "median predicted / median painted apparent diameter (largest section)"
+              },
+              "note": "pooled over the folds: each cutout predicted by a model trained with the same recipe on the other folds' cutouts (80%), never on it; this measures the recipe, not this checkpoint"
+            }
+          }
+        }
+      },
+      "source": {
+        "framework": "nnU-Net v2 (nnunetv2 2.5.1), configuration 2d",
+        "dataset": "Dataset503_DCVjoint",
+        "trainer": "nnUNetTrainer_250epochs",
+        "plans": "nnUNetPlans",
+        "fold": 0,
+        "epochs": 250,
+        "checkpoint": "nnUNetTrainer_250epochs__nnUNetPlans__2d/fold_0/checkpoint_final.pth",
+        "checkpoint_sha256": "5eb064c79e8a34f52ab691390bed0a95bf27035890e95b46aaa72b68acea6737"
+      },
+      "weights": {
+        "repo": "htem/dcvdetect",
+        "release_tag": "v2.0.0",
+        "filename": "joint_fafb_banc_v1-cvf0.pt",
+        "url": "https://github.com/htem/dcvdetect/releases/download/v2.0.0/joint_fafb_banc_v1-cvf0.pt",
+        "sha256": "46fc529309135427a4f415ea638cb8dc7aeae1cfd6d15995135c99997d6589a0",
+        "size_bytes": 185384842
       }
     },
     {

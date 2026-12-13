@@ -207,7 +207,18 @@ def test_cli_triage_on_a_detect_output(synthetic_em, random_network, tmp_path, m
     weights = tmp_path / "random.pt"
     torch.save({"model": random_network.state_dict()}, weights)
     run = tmp_path / "run.zarr"
-    detect = ["detect", str(tmp_path / "em.npy"), "--voxel-size", "45", "4", "4", "--output", str(run)]
+    detect = [
+        "detect",
+        str(tmp_path / "em.npy"),
+        "--voxel-size",
+        "45",
+        "4",
+        "4",
+        "--output",
+        str(run),
+        "--model-name",
+        "dcv-banc-v2",
+    ]
     with pytest.warns(dcvdetect.DCVDetectWarning):
         cli.main([*detect, "--weights", str(weights), "--overlays", "0", "--threshold", "0.3"])
     before = cli._read_table(run / "dcvs.csv")
