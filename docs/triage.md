@@ -73,6 +73,14 @@ threshold and the counts.
 - A model applied to detections made with the other connectome's detector, or to EM with the other
   connectome's pixel size, stops with an error. `--allow-other-dataset` / `allow_other_dataset=True`
   runs it anyway and warns that the calls are not validated.
+- The triage networks were trained and calibrated on DCVs detected by the v2 U-Nets
+  (`dcv-banc-v2`, `dcv-fafb-v2`, and models fine-tuned from them). DCVs of any other detector,
+  including the default `joint_fafb_banc_v1`, have other outlines and sizes, so other crops and
+  masks: triage stops with an error naming the detector (read from the run's `dcvdetect.json`, or
+  `detector=` / `detector_architecture=` in Python). `--allow-other-detector` /
+  `allow_other_detector=True` runs it anyway and warns that the calls are NOT validated; the
+  choice is recorded in `dcvdetect_triage.json`. When the detector is not known (Python, no
+  `detector=`), a warning says it was not checked.
 - Labels on the 8 nm grid (preset `evaluation`) work, with a warning: the networks were trained on
   masks from 16 nm labels.
 - When the detector that made the table is not known (`detected_with=None`), a warning says the

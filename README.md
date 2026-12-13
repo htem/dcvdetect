@@ -338,17 +338,30 @@ classifies as neuropeptidergic are the paper's **NP-DCVs**, and the paper's NP-D
 DCV-rich cell types are built on this call. The step is optional, runs after `detect`, and exists
 for the BANC and FAFB connectomes only, with one network trained on each.
 
+**Triage is trained on DCVs found by the v2 U-Nets** (`dcv-banc-v2`, `dcv-fafb-v2`), so detect with
+one of them first. DCVs of another detector, including the default `joint_fafb_banc_v1`, have other
+outlines and sizes and so other crops: `triage` refuses them unless you pass `--allow-other-detector`
+(`allow_other_detector=True`), and then warns that the calls are not validated.
+
 ```bash
-dcvdetect detect my_em.zarr/raw --voxel-size 45 4 4 --dataset banc --domain cell --output run.zarr
+dcvdetect detect my_em.zarr/raw --voxel-size 45 4 4 --model-name dcv-banc-v2 --domain cell --output run.zarr
 dcvdetect triage run.zarr my_em.zarr/raw --dataset banc --weights dcv_triage_checkpoints.zip
 ```
 
 ```python
 import dcvdetect
 
-prob, dcvs = dcvdetect.detect(em, voxel_size_nm=(45, 4, 4), dataset="banc", domain="cell")
+v2 = dcvdetect.load_model(name="dcv-banc-v2")
+prob, dcvs = v2.detect(em, voxel_size_nm=(45, 4, 4))
 triage = dcvdetect.load_triage("banc", weights="dcv_triage_checkpoints.zip")
-called = triage.call(dcvs.table, em, dcvs.labels, voxel_size_nm=(45, 4, 4), detected_with="banc")
+called = triage.call(
+    dcvs.table,
+    em,
+    dcvs.labels,
+    voxel_size_nm=(45, 4, 4),
+    detected_with="banc",
+    detector=dcvs.provenance["model"],
+)
 called["np_dcv"].mean()  # share of DCVs called neuropeptidergic
 ```
 
@@ -362,6 +375,8 @@ model, the weights and the threshold.
 | `--weights` / `weights=` | `dcv_triage_checkpoints.zip`, or a folder with the `.pt` files | `$DCVDETECT_WEIGHTS`, the cache, then a download |
 | `--threshold` / `threshold=` | threshold on `p_np`, 0-1 | the model's |
 | `--allow-other-dataset` / `allow_other_dataset=True` | run on EM or detections of the other connectome anyway (warns; not validated) | off |
+| `--allow-other-detector` / `allow_other_detector=True` | score DCVs of a detector other than the v2 U-Nets (e.g. `joint_fafb_banc_v1`) anyway (warns; not validated) | off |
+| (from the run) / `detector=`, `detector_architecture=` | the model that detected the DCVs, checked against the v2 U-Nets | the run's `dcvdetect.json` (CLI); not checked, with a warning, when not given (Python) |
 | `--out` | table to write | the run's `dcvs` table, in place |
 | `--voxel-size`, `--mip`, `--invert`, `--device` | as for `detect` | those `detect` recorded; cuda if present |
 

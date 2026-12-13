@@ -580,6 +580,9 @@ class TriageModel:
         invert: bool = False,
         batch_size: int = 1024,
         verbose: bool = False,
+        detector: str | None = None,
+        detector_architecture: str | None = None,
+        allow_other_detector: bool = False,
     ) -> Table:
         """Score every DCV of a detection table and add the call.
 
@@ -595,6 +598,14 @@ class TriageModel:
             this model's dataset); None skips that check, with a warning
         threshold : threshold on p_np instead of the model's
         allow_other_dataset : run on EM or detections of the other dataset anyway (warns)
+        detector, detector_architecture : the model that detected the DCVs (its registry name and
+            architecture class, as a detection's provenance records them: dcvs.provenance["model"],
+            ["architecture"]). The triage networks were trained and calibrated on DCVs found by
+            the v2 U-Nets (dcv-fafb-v2, dcv-banc-v2); DCVs of any other detector, such as the
+            default joint_fafb_banc_v1, are refused unless allow_other_detector=True. None skips
+            the check, with a warning.
+        allow_other_detector : score DCVs of a detector other than the v2 models anyway (warns;
+            the calls are then not validated)
 
         Returns
         -------
@@ -615,6 +626,7 @@ class TriageModel:
                 invert=invert,
                 resample="on",
             )
+        check_detector(detector, detector_architecture, allow_other_detector)
         native = self.check_input(em, detected_with, allow_other_dataset)
         cutter = CropCutter(em, labels, native)
         if cutter.stride != 2:
@@ -699,6 +711,51 @@ class TriageModel:
         }
 
 
+TRIAGE_DETECTORS = ("dcv-fafb-v2", "dcv-banc-v2")
+
+
+def is_triage_detector(detector: str | None, architecture: str | None = None) -> bool:
+    """True when DCVs come from a detector the triage models were trained on: a v2 U-Net
+    (dcv-fafb-v2, dcv-banc-v2, or a model fine-tuned from one, named dcv-<dataset>-v2-ft-...).
+
+    Example
+    -------
+    >>> is_triage_detector("dcv-banc-v2"), is_triage_detector("joint_fafb_banc_v1", "nnUNet2D")
+    (True, False)
+    """
+    if architecture not in (None, "UNet"):
+        return False
+    return detector is not None and any(
+        detector == name or detector.startswith(f"{name}-") for name in TRIAGE_DETECTORS
+    )
+
+
+def check_detector(detector: str | None, architecture: str | None, allow_other_detector: bool) -> None:
+    """Refuse (or, with allow_other_detector, loudly accept) DCVs of a detector the triage
+    networks were not trained on; warn when the detector is not known."""
+    if detector is None and architecture is None:
+        warn(
+            "the detector of these DCVs is not known, so it is not checked: the triage models were "
+            f"trained and calibrated on DCVs of the v2 U-Nets ({', '.join(TRIAGE_DETECTORS)}) only"
+        )
+        return
+    if is_triage_detector(detector, architecture):
+        return
+    message = (
+        f"these DCVs were detected by {detector} ({architecture or 'architecture not recorded'}), but "
+        "the triage models were trained and calibrated on DCVs of the v2 U-Nets "
+        f"({', '.join(TRIAGE_DETECTORS)}): "
+        "another detector's outlines, sizes and crops differ, so p_np and the NP-DCV call are not validated "
+        "for them"
+    )
+    if not allow_other_detector:
+        raise ValueError(
+            message + ". Detect with a v2 model (load_model(name='dcv-banc-v2') / --model-name dcv-banc-v2) "
+            "for triage, or pass allow_other_detector=True (--allow-other-detector) to run it anyway"
+        )
+    warn(message + "; running anyway because allow_other_detector=True: the calls are NOT validated")
+
+
 def load_triage(
     dataset: str = "banc",
     weights: str | os.PathLike | None = None,
@@ -761,9 +818,11 @@ def triage(
 
     Example
     -------
-    >>> prob, dcvs = dcvdetect.detect(em, voxel_size_nm=(45, 4, 4), dataset="banc")
+    >>> v2 = dcvdetect.load_model(name="dcv-banc-v2")       # triage was trained on v2 detections
+    >>> prob, dcvs = v2.detect(em, voxel_size_nm=(45, 4, 4))
     >>> called = dcvdetect.triage(dcvs.table, em, dcvs.labels, voxel_size_nm=(45, 4, 4),
-    ...                           dataset="banc", detected_with="banc")
+    ...                           dataset="banc", detected_with="banc",
+    ...                           detector=dcvs.provenance["model"])
     >>> called["np_dcv"].mean()      # share of DCVs called neuropeptidergic
     """
     model = load_triage(dataset, weights=weights, device=device)

@@ -129,8 +129,10 @@ def select_model(dataset=None, domain="soma", version="latest", name=None):
     dataset : 'banc' or 'fafb'. With name, it picks the dataset of a model that serves several
         (required then); a one-dataset model named by name ignores it.
     domain : 'soma' or 'cell'
-    version : 'latest' (the newest production model for that dataset and domain) or a version
-    name : an exact model name instead
+    version : 'latest' (the newest production model for that dataset and domain whose weights are
+        released; a newer model with pending weights is skipped with a warning) or a version
+    name : an exact model name instead (returned even when its weights are pending: loading it
+        then needs weights= a local file)
 
     Returns
     -------
@@ -163,9 +165,13 @@ def select_model(dataset=None, domain="soma", version="latest", name=None):
     if not candidates:
         raise KeyError(f"no released model for dataset={dataset} domain={domain}")
     if version == "latest":
-        return resolve_entry(
-            max(candidates, key=lambda e: (e["release_date"], _version_key(e["version"]))), dataset
-        )
+        newest = max(candidates, key=_release_key)
+        released = [e for e in candidates if not weights_pending(e)]
+        if weights_pending(newest) and released:
+            chosen = max(released, key=_release_key)
+            _warn_pending_once(newest, chosen)
+            return resolve_entry(chosen, dataset)
+        return resolve_entry(newest, dataset)
     hits = [e for e in candidates if str(e["version"]) == str(version)]
     if not hits:
         raise KeyError(
@@ -173,6 +179,31 @@ def select_model(dataset=None, domain="soma", version="latest", name=None):
             f"available: {[(e['name'], e['version']) for e in candidates]}"
         )
     return resolve_entry(hits[0], dataset)
+
+
+def weights_pending(entry):
+    """True when a registry entry's weights are not released yet (no sha256 in the registry)."""
+    return entry.get("weights", {}).get("sha256") is None
+
+
+def _release_key(entry):
+    return (entry["release_date"], _version_key(entry["version"]))
+
+
+_WARNED_PENDING: set = set()
+
+
+def _warn_pending_once(pending, chosen):
+    """Say once per session that the newest model is skipped because its weights are pending."""
+    key = (pending["name"], chosen["name"])
+    if key in _WARNED_PENDING:
+        return
+    _WARNED_PENDING.add(key)
+    warn(
+        f"the newest model, {pending['name']}, is not released yet (its weights are pending), so the "
+        f"newest released one is used: {chosen['name']}. To use {pending['name']} with a local weights "
+        f"file, load it by name: load_model(name={pending['name']!r}, dataset=..., weights=...)"
+    )
 
 
 def sha256_file(path):
@@ -235,9 +266,11 @@ def _download_release_asset(entry, destination):
 def resolve_weights(entry, weights=None, download=True):
     """Path to a verified weights file for a registry entry (see the module docstring)."""
     expected = entry["weights"]["sha256"]
+    if weights is not None and not Path(weights).exists():
+        raise FileNotFoundError(f"weights file {weights} does not exist")
     if expected is None:
         pending = entry["weights"].get("pending", "its weights are not released yet")
-        if weights is not None and Path(weights).exists():
+        if weights is not None:
             warn(f"{entry['name']}: {pending}; using {weights} unchecked because you asked for this file")
             return Path(weights)
         raise FileNotFoundError(

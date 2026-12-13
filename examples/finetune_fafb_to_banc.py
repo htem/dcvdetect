@@ -18,6 +18,7 @@ import argparse
 import dcvdetect
 from dcvdetect.annotations import as_annotated_volume
 from dcvdetect.finetune import score_volumes
+from dcvdetect.registry import entry_datasets, load_registry
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--start", default="dcv-fafb-v2", help="a registry name (default dcv-fafb-v2)")
@@ -30,13 +31,15 @@ args = parser.parse_args()
 
 train = dcvdetect.fetch_cutout("bancdcvsoma000")
 val = dcvdetect.fetch_cutout("bancdcvsoma040")
+# dataset= picks the BANC settings of a model that serves both (joint); a v2 model has its own
+several = len(entry_datasets(next(e for e in load_registry()["models"] if e["name"] == args.start))) > 1
 short = {} if args.gpu_defaults else dict(iterations=300, val_every=50, early_stopping=None)
 result = dcvdetect.finetune(
     [str(train)],
     val=[str(val)],
     start=args.start,
     start_weights=args.start_weights,
-    dataset="banc",
+    dataset="banc" if several else None,
     out_dir=args.out_dir,
     voxel_size_nm=(45, 8, 8),
     **short,

@@ -254,3 +254,117 @@ def test_cli_passes_the_new_options(tmp_path, monkeypatch):
     )
     assert seen["start"] == "joint_fafb_banc_v1-cvf0" and seen["start_weights"] == "w.pt"
     assert seen["dataset"] == "fafb" and seen["freeze_encoder"] is True and seen["val_tta"] is True
+
+
+def test_nnunet_fine_tune_with_replay(tiny_nnunet_model, tmp_path, monkeypatch):
+    """replay= mixes our cutouts into nnU-Net cases (_MixedSet passes crop_px through)."""
+    from test_finetune import _gt_zarr
+
+    from dcvdetect import groundtruth
+
+    monkeypatch.setattr(
+        groundtruth,
+        "fetch_cutout",
+        lambda name, dataset="banc", **_: _gt_zarr(tmp_path / f"{name}.zarr", seed=31),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DCVDetectWarning)
+        result = dcvdetect.finetune(
+            _items(),
+            start=tiny_nnunet_model,
+            out_dir=tmp_path / "replay",
+            replay=["bancdcvsoma012"],
+            replay_fraction=0.5,
+            verbose=False,
+            **TINY,
+        )
+    assert result.report["replay"]["status"] == "used" and result.report["replay"]["fraction"] == 0.5
+    assert result.report["selection"]["steps_run"] == TINY["iterations"]
+
+
+def test_auto_scores_a_several_dataset_model_once_per_dataset(tiny_nnunet, monkeypatch):
+    """start='auto' lets the joint model compete with its FAFB and its BANC settings."""
+    import dcvdetect.model as model_module
+    from dcvdetect.finetune import _auto_candidates, _candidate_label
+    from dcvdetect.model import DCVModel
+    from dcvdetect.registry import select_model
+
+    _, network = tiny_nnunet
+    loaded = []
+
+    def fake_load_model(name=None, dataset=None, device=None, **_):
+        loaded.append((name, dataset))
+        return DCVModel(select_model(name=name, dataset=dataset), network, "cpu", None)
+
+    monkeypatch.setattr(model_module, "load_model", fake_load_model)
+    labels = [_candidate_label(m) for m in _auto_candidates(None, torch.device("cpu"))]
+    assert {"joint_fafb_banc_v1 (fafb)", "joint_fafb_banc_v1 (banc)", "dcv-fafb-v2", "dcv-banc-v2"} == set(
+        labels
+    )
+    assert sum(name == "joint_fafb_banc_v1" for name, _ in loaded) == 1  # the network is loaded once
+    only_fafb = [_candidate_label(m) for m in _auto_candidates("fafb", torch.device("cpu"))]
+    assert set(only_fafb) == {"joint_fafb_banc_v1 (fafb)", "dcv-fafb-v2"}
+
+
+def test_start_banc_falls_back_while_the_joint_weights_are_pending(random_network, tmp_path, monkeypatch):
+    import dcvdetect.model as model_module
+    from dcvdetect.finetune import _load_start
+    from dcvdetect.model import DCVModel
+    from dcvdetect.registry import select_model
+
+    monkeypatch.setattr(
+        model_module,
+        "load_model",
+        lambda name=None, dataset=None, weights=None, device=None: DCVModel(
+            select_model(name=name, dataset=dataset), random_network, "cpu", weights
+        ),
+    )
+    with pytest.warns(DCVDetectWarning, match="not released yet"):
+        model, entry, _ = _load_start("banc", torch.device("cpu"), "banc")
+    assert entry["name"] == "dcv-banc-v2"
+    model, entry, _ = _load_start("banc", torch.device("cpu"), "banc", start_weights=tmp_path / "joint.pt")
+    assert entry["name"] == "joint_fafb_banc_v1" and entry["dataset"] == "banc"
+    # a one-dataset model: no "(banc settings)", and dataset= of another dataset warns
+    with pytest.warns(DCVDetectWarning, match="is ignored"):
+        _, entry, why = _load_start("dcv-fafb-v2", torch.device("cpu"), "banc")
+    assert entry["dataset"] == "fafb" and "settings" not in why
+    _, _, why = _load_start("joint_fafb_banc_v1-cvf0", torch.device("cpu"), "fafb")
+    assert "(fafb settings)" in why
+
+
+def test_frozen_unet_encoder_keeps_its_batchnorm_statistics(random_network):
+    """A frozen encoder stays in eval mode while the rest trains: its BatchNorm running statistics
+    do not move, the decoder's do."""
+    from dcvdetect.finetune import _freeze_encoder, _train_mode
+
+    network = copy.deepcopy(random_network)
+    _freeze_encoder(network)
+    _train_mode(network)
+    assert network.training and not any(m.training for m in network.encoder.modules())
+    before = {k: v.clone() for k, v in network.state_dict().items() if "running_mean" in k}
+    network(torch.rand(2, 3, 64, 64))
+    after = network.state_dict()
+    encoder = [k for k in before if k.startswith("encoder.")]
+    assert encoder and all(torch.equal(before[k], after[k]) for k in encoder)
+    assert any(not torch.equal(before[k], after[k]) for k in before if not k.startswith("encoder."))
+
+
+def test_banc_example_always_scores_the_models_threshold(tiny_nnunet_model, tmp_path, monkeypatch):
+    from dcvdetect import examples
+
+    em, labels, _ = blobs(seed=4)
+    monkeypatch.setattr(dcvdetect, "load_model", lambda **_: tiny_nnunet_model)
+    monkeypatch.setattr(dcvdetect, "fetch_cutout", lambda name, dataset="banc": name)
+    monkeypatch.setattr(
+        dcvdetect,
+        "load_cutout",
+        lambda path, dataset="banc": dict(
+            em=em, labels=labels, mask=np.ones(em.shape, bool), voxel_size_nm=(45, 8, 8)
+        ),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DCVDetectWarning)
+        pooled = examples.run_banc_ground_truth(
+            ["bancdcvsoma000"], out_dir=tmp_path, device="cpu", thresholds=[0.3]
+        )
+    assert sorted(pooled["threshold"]) == [0.3, tiny_nnunet_model.threshold]

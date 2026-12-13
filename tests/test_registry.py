@@ -8,7 +8,7 @@ import dcvdetect
 from dcvdetect.registry import entry_datasets, load_registry, resolve_entry, resolve_weights, select_model
 
 
-def test_latest_is_newest_production_model():
+def test_latest_is_newest_production_model(joint_released):
     for dataset in ("banc", "fafb"):
         entry = select_model(dataset)
         assert entry["role"] == "production" and entry["dataset"] == dataset
@@ -16,7 +16,7 @@ def test_latest_is_newest_production_model():
         assert entry["release_date"] == max(m["release_date"] for m in same)
 
 
-def test_joint_model_is_the_default_for_both_datasets():
+def test_joint_model_is_the_default_for_both_datasets(joint_released):
     assert load_registry()["schema_version"] == 2
     fafb, banc = select_model("fafb"), select_model("banc")
     assert fafb["name"] == banc["name"] == "joint_fafb_banc_v1"
@@ -31,6 +31,35 @@ def test_joint_model_is_the_default_for_both_datasets():
         assert {"one_to_one_iou25", "kmd_scorer", "voxel_precision", "object_recall"} <= set(cv)
         assert "per_dataset" not in entry and entry["datasets"] == ["fafb", "banc"]
     assert select_model("banc", domain="cell")["name"] == "joint_fafb_banc_v1"
+
+
+def test_pending_newest_model_is_skipped_with_one_warning(monkeypatch):
+    """Until its weights are released, 'latest' falls back to the newest released model (once
+    warned); by name, the pending model is returned and loading it says it is not released."""
+    from dcvdetect import registry
+
+    raw = next(m for m in load_registry()["models"] if m["name"] == "joint_fafb_banc_v1")
+    assert registry.weights_pending(raw)  # the state of this branch until the release
+    monkeypatch.setattr(registry, "_WARNED_PENDING", set())
+    with pytest.warns(dcvdetect.DCVDetectWarning, match="not released yet"):
+        assert select_model("banc")["name"] == "dcv-banc-v2"
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert select_model("banc")["name"] == "dcv-banc-v2"  # warned once only
+    with pytest.warns(dcvdetect.DCVDetectWarning, match="used: dcv-fafb-v2"):
+        assert select_model("fafb", domain="cell")["name"] == "dcv-fafb-v2"
+    pending = select_model(name="joint_fafb_banc_v1", dataset="banc")
+    with pytest.raises(FileNotFoundError, match="not released yet"):
+        resolve_weights(pending, download=False)
+
+
+def test_missing_explicit_weights_file_is_named(tmp_path):
+    missing = tmp_path / "nowhere.pt"
+    for entry in (select_model(name="joint_fafb_banc_v1", dataset="banc"), select_model(name="dcv-banc-v2")):
+        with pytest.raises(FileNotFoundError, match="nowhere.pt does not exist"):
+            resolve_weights(entry, weights=missing, download=False)
 
 
 def test_v2_models_stay_selectable():

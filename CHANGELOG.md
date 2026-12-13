@@ -62,6 +62,21 @@ and BANC ground truth together, replaces the per-dataset v2 U-Nets as the model 
   (`examples/finetune_fafb_to_banc.py` keeps `dcv-fafb-v2`; `examples/finetune_hydra.py --start`).
   `crop_px` / `loss_px` default per architecture (the U-Net's 320 / 256 are unchanged).
 
+- While a model's weights are pending (no sha256 in the registry), `select_model()` with
+  `version="latest"` skips it, once warned, for the newest released model, so the default calls work
+  before `joint_fafb_banc_v1`'s weights are out; by `name=` it is still returned and loading it says
+  it is not released (or uses `weights=` a local file). `finetune(start="fafb"|"banc")` does the same
+  unless `start_weights=` is given. A `weights=` path that does not exist is named in the error.
+- `start="auto"` scores a model that serves several datasets once per dataset (each with its own
+  threshold and grid), so the joint model competes with its FAFB settings on FAFB-like data too.
+- Triage refuses DCVs of a detector other than the v2 U-Nets (the triage networks were trained and
+  calibrated on their detections), read from the run's provenance or `detector=` /
+  `detector_architecture=`; `--allow-other-detector` / `allow_other_detector=True` runs it anyway
+  with a warning, recorded in `dcvdetect_triage.json`.
+- `freeze_encoder=True` also keeps the encoder in eval mode, so the U-Net's BatchNorm statistics stay
+  the start model's. `dcvdetect example banc` always scores the model's own threshold.
+- CITATION.cff and .zenodo.json say 2.0.0 (the release date is set at release).
+
 ### Unchanged
 - Instancing, metrics, scoring and the v2 models' weights and results.
 

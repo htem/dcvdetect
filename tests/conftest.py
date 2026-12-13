@@ -47,7 +47,7 @@ TINY_NNUNET_KWARGS = {
 
 def tiny_nnunet_entry(dataset="banc", patch=64):
     """The real joint_fafb_banc_v1 entry for one dataset, with a tiny network and 64 px patches."""
-    entry = copy.deepcopy(select_model(dataset))
+    entry = copy.deepcopy(select_model(name="joint_fafb_banc_v1", dataset=dataset))
     entry["architecture"] = dict(entry["architecture"], arch_kwargs=copy.deepcopy(TINY_NNUNET_KWARGS))
     entry["inference"] = dict(entry["inference"], patch_size=[patch, patch])
     return entry
@@ -110,3 +110,16 @@ def blobs(seed=0, shape=(4, 160, 160), n=12):
         labels[z][disc] = True
         points.append((z, cy, cx))
     return np.clip(em, 0, 255).astype(np.uint8), labels, np.array(points)
+
+
+@pytest.fixture
+def joint_released(monkeypatch):
+    """The registry as it will be once joint_fafb_banc_v1's weights are released (a sha256 filled in)."""
+    from dcvdetect import registry
+
+    raw = registry.load_registry()
+    for entry in raw["models"]:
+        if entry["name"] == "joint_fafb_banc_v1":
+            entry["weights"] = dict(entry["weights"], sha256="0" * 64)
+    monkeypatch.setattr(registry, "load_registry", lambda: copy.deepcopy(raw))
+    return raw

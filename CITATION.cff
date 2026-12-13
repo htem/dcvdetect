@@ -2,8 +2,9 @@ cff-version: 1.2.0
 message: "If you use dcvdetect, please cite the paper and the data deposit below, and this software."
 title: "dcvdetect: dense core vesicle detection in fly electron microscopy"
 type: software
-version: 1.0.0
+version: 2.0.0
 license: MIT
+# TODO(release 2.0.0): set date-released to the release day; 2026-11-28 is 1.0.0's
 date-released: 2026-11-28
 repository-code: "https://github.com/htem/dcvdetect"
 authors:

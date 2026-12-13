@@ -19,10 +19,11 @@ README = Path(__file__).resolve().parents[1] / "README.md"
 FINETUNE_DOC = Path(__file__).resolve().parents[1] / "docs" / "finetuning.md"
 START, END = "<!-- parameters:start -->", "<!-- parameters:end -->"
 FT_START, FT_END = "<!-- finetune-parameters:start -->", "<!-- finetune-parameters:end -->"
-# (header, select_model arguments): the default model per dataset, then the preprint's v2 models
+# (header, select_model arguments): the default model per dataset (named, so the table does not
+# depend on whether its weights are released yet), then the preprint's v2 models
 COLUMNS = [
-    ("default, BANC", {"dataset": "banc"}),
-    ("default, FAFB", {"dataset": "fafb"}),
+    ("default, BANC", {"name": "joint_fafb_banc_v1", "dataset": "banc"}),
+    ("default, FAFB", {"name": "joint_fafb_banc_v1", "dataset": "fafb"}),
     ("`dcv-banc-v2`", {"name": "dcv-banc-v2"}),
     ("`dcv-fafb-v2`", {"name": "dcv-fafb-v2"}),
 ]

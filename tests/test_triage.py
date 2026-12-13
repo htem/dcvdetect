@@ -257,3 +257,81 @@ def test_cli_triage_on_a_detect_output(synthetic_em, random_network, tmp_path, m
                     str(tmp_path / "w"),
                 ]
             )
+
+
+def test_triage_refuses_dcvs_of_another_detector(banc_triage):
+    """The triage networks were trained on v2 detections: DCVs of the joint model need an opt-in."""
+    assert T.is_triage_detector("dcv-banc-v2") and T.is_triage_detector("dcv-fafb-v2", "UNet")
+    assert T.is_triage_detector("dcv-banc-v2-ft-20261213-0402")  # fine-tuned from v2
+    assert not T.is_triage_detector("joint_fafb_banc_v1", "nnUNet2D")
+    assert not T.is_triage_detector("dcv-banc-v2", "nnUNet2D") and not T.is_triage_detector("vesiclepy")
+    em, labels, table = _scene()
+    joint = dict(detector="joint_fafb_banc_v1", detector_architecture="nnUNet2D")
+    with pytest.raises(ValueError, match="allow_other_detector"):
+        banc_triage.call(table, em, labels, voxel_size_nm=(45, 4, 4), detected_with="banc", **joint)
+    with pytest.warns(dcvdetect.DCVDetectWarning, match="NOT validated"):
+        out = banc_triage.call(
+            table,
+            em,
+            labels,
+            voxel_size_nm=(45, 4, 4),
+            detected_with="banc",
+            allow_other_detector=True,
+            **joint,
+        )
+    assert out["triage_ok"].all()
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # a v2 detector passes without a word
+        banc_triage.call(
+            table, em, labels, voxel_size_nm=(45, 4, 4), detected_with="banc", detector="dcv-banc-v2"
+        )
+
+
+def test_cli_triage_needs_an_opt_in_for_the_joint_model(synthetic_em, random_network, tmp_path, monkeypatch):
+    monkeypatch.setenv("DCVDETECT_CACHE", str(tmp_path / "cache"))
+    em = np.kron(synthetic_em, np.ones((1, 2, 2), np.uint8))
+    np.save(tmp_path / "em.npy", em)
+    weights = tmp_path / "random.pt"
+    torch.save({"model": random_network.state_dict()}, weights)
+    run = tmp_path / "run.zarr"
+    with pytest.warns(dcvdetect.DCVDetectWarning):
+        cli.main(
+            [
+                "detect",
+                str(tmp_path / "em.npy"),
+                "--voxel-size",
+                "45",
+                "4",
+                "4",
+                "--output",
+                str(run),
+                "--model-name",
+                "dcv-banc-v2",
+                "--weights",
+                str(weights),
+                "--overlays",
+                "0",
+            ]
+        )
+    # as if the default joint model had made the run
+    provenance = json.loads((run / "dcvdetect.json").read_text())
+    provenance.update(model="joint_fafb_banc_v1", architecture="nnUNet2D", dataset="banc")
+    (run / "dcvdetect.json").write_text(json.dumps(provenance))
+    _write_weights(tmp_path / "w", T.select_triage_model("banc"))
+    triage = [
+        "triage",
+        str(run),
+        str(tmp_path / "em.npy"),
+        "--weights",
+        str(tmp_path / "w"),
+        "--device",
+        "cpu",
+    ]
+    with pytest.raises(SystemExit, match="allow-other-detector"):
+        cli.main(triage)
+    with pytest.warns(dcvdetect.DCVDetectWarning, match="NOT validated"):
+        cli.main([*triage, "--allow-other-detector"])
+    record = json.loads((run / "dcvdetect_triage.json").read_text())
+    assert record["detector"] == "joint_fafb_banc_v1" and record["allow_other_detector"] is True

@@ -35,7 +35,7 @@ def run_banc_ground_truth(cutouts=CUTOUTS, out_dir="dcvdetect_example", device=N
     cutouts : BANC cutouts held out from the fold-0 model (groundtruth.HELD_OUT_CV_FOLD_0)
     out_dir : where scores.csv and overlay_<cutout>.png are written
     device : torch device (default CUDA if present, else CPU)
-    thresholds : thresholds to score at (default 0.4-0.8, including the model's 0.6)
+    thresholds : thresholds to score at (default 0.4-0.8); the model's own (0.6) is always added
     """
     import dcvdetect
 
@@ -49,7 +49,8 @@ def run_banc_ground_truth(cutouts=CUTOUTS, out_dir="dcvdetect_example", device=N
     out_dir.mkdir(parents=True, exist_ok=True)
     model = dcvdetect.load_model(name=MODEL, dataset="banc", device=device)
     print(model)
-    thresholds = tuple(thresholds or sorted({0.4, 0.5, 0.6, 0.7, 0.8, model.threshold}))
+    # the model's own threshold is always scored: the summary row reads it
+    thresholds = tuple(sorted(set(thresholds or (0.4, 0.5, 0.6, 0.7, 0.8)) | {model.threshold}))
     per_cutout = []
     for name in cutouts:
         cutout = dcvdetect.load_cutout(dcvdetect.fetch_cutout(name, "banc"), "banc")

@@ -197,6 +197,12 @@ def parse_args(argv=None):
         action="store_true",
         help="run a model on EM or detections of the other dataset anyway (not validated; warns)",
     )
+    p.add_argument(
+        "--allow-other-detector",
+        action="store_true",
+        help="score DCVs of a detector other than the v2 U-Nets (e.g. the default joint_fafb_banc_v1) "
+        "anyway: the triage models were trained on v2 detections, so the calls are not validated (warns)",
+    )
     p.add_argument("--invert", action="store_true", help="the EM has bright membranes (as for detect)")
     p.add_argument("--out", default=None, help="table to write (default: the run's dcvs table, in place)")
     p.add_argument("--device", default=None, help="cuda, cpu, mps (default: cuda if present)")
@@ -534,6 +540,9 @@ def cmd_triage(args):
             allow_other_dataset=args.allow_other_dataset,
             invert=args.invert,
             verbose=args.verbose,
+            detector=provenance.get("model"),
+            detector_architecture=provenance.get("architecture"),
+            allow_other_detector=args.allow_other_detector,
         )
     except ValueError as error:
         raise SystemExit(str(error)) from error
@@ -541,6 +550,9 @@ def cmd_triage(args):
     called.to_parquet(out) if out.suffix == ".parquet" else called.to_csv(out)
     record = dict(model.provenance(args.threshold), input=str(args.input), run=str(run), table=str(out))
     record["command"] = " ".join(sys.argv)
+    record["detector"] = provenance.get("model")
+    record["detector_architecture"] = provenance.get("architecture")
+    record["allow_other_detector"] = bool(args.allow_other_detector)
     record["n_dcvs"], record["n_np_dcv"] = len(called), int(called["np_dcv"].sum())
     record["n_not_scored"] = int((~called["triage_ok"]).sum())
     (run / "dcvdetect_triage.json").write_text(json.dumps(record, indent=2, default=str) + "\n")

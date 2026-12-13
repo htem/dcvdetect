@@ -1,6 +1,6 @@
 {
   "title": "dcvdetect: dense core vesicle detection in fly electron microscopy",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "dcvdetect detects dense core vesicles (DCVs) in electron microscopy (EM) of the Drosophila nervous system, with the trained models used for the FAFB (whole adult brain) and BANC (brain and nerve cord) connectomes, and can be fine-tuned on new annotated EM. It produced the DCV detections behind the paper \"Dense core vesicles map neuropeptide signaling across the fly brain-and-cord\" (Azatian, Delgado et al., 2026), deposited on Harvard Dataverse (doi:10.7910/DVN/AJTJKJ). The analysis code for the paper is at https://github.com/htem/drosophila_dense_core_vesicles.",
   "upload_type": "software",
   "license": "MIT",

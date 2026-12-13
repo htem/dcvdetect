@@ -73,7 +73,15 @@ from .annotations import as_annotated_volume, split_volumes
 from .inference import predict_volume
 from .models import nnunet2d, nnunet2d_train
 from .pointlabels import DISK_DIAMETER_NM, pseudo_label
-from .registry import entry_datasets, list_models, load_registry, select_model, sha256_file
+from .registry import (
+    _release_key,
+    entry_datasets,
+    list_models,
+    load_registry,
+    select_model,
+    sha256_file,
+    weights_pending,
+)
 from .scoring import (
     evaluate,
     evaluate_points,
@@ -223,8 +231,17 @@ class _Backend:
         else:
             predict_volume(network, grid, out, z_context=3, device=device, batch_size=batch_size)
         if was_training:
-            network.train()
+            _train_mode(network)
         return out
+
+
+def _train_mode(network):
+    """network.train(), except a frozen encoder stays in eval mode: its BatchNorm running
+    statistics (the U-Net's) and dropout stay the start model's. The nnU-Net's InstanceNorm
+    keeps no running statistics, so for it this only matters for consistency."""
+    network.train()
+    if getattr(network, "dcvdetect_frozen_encoder", False):
+        network.encoder.eval()
 
 
 def _predict(network, volume, device, batch_size, backend=None, final=True):
@@ -380,12 +397,31 @@ def _load_start(start, device, dataset=None, start_weights=None):
         return start, start.entry, f"the model you passed ({start.entry['name']})"
     if isinstance(start, str) and start in ("fafb", "banc"):
         entries = [e for e in finetunable_models() if start in entry_datasets(e)]
-        newest = max(entries, key=lambda e: e["release_date"])
+        newest = max(entries, key=_release_key)
+        released = [e for e in entries if not weights_pending(e)]
+        if weights_pending(newest) and start_weights is None and released:
+            # as load_model's default: the newest RELEASED model, saying which one is skipped
+            fallback = max(released, key=_release_key)
+            warn(
+                f"start={start!r}: the newest {start.upper()} model, {newest['name']}, is not released yet; "
+                f"starting from {fallback['name']} (pass start_weights= a local file of "
+                f"{newest['name']} to start from it)"
+            )
+            newest = fallback
         model = load_model(name=newest["name"], dataset=start, weights=start_weights, device=str(device))
         return model, model.entry, f"you asked for the {start.upper()} model ({newest['name']})"
     if isinstance(start, str) and start in _registry_names():
         entry = next(e for e in load_registry()["models"] if e["name"] == start)
-        chosen = dataset or ("banc" if len(entry_datasets(entry)) > 1 else None)
+        several = len(entry_datasets(entry)) > 1
+        if several:
+            chosen = dataset or "banc"
+        else:
+            chosen = None
+            if dataset is not None and dataset not in entry_datasets(entry):
+                warn(
+                    f"dataset={dataset!r} is ignored: {start} serves {entry_datasets(entry)[0]} only, and "
+                    "keeps its own threshold and grid"
+                )
         model = _check_finetunable(
             load_model(name=start, dataset=chosen, weights=start_weights, device=str(device))
         )
@@ -400,6 +436,39 @@ def _load_start(start, device, dataset=None, start_weights=None):
         f"start must be 'auto', 'fafb', 'banc', a registry name, None, a model folder or a DCVModel, "
         f"not {start!r}"
     )
+
+
+def _auto_candidates(dataset, device):
+    """The released models start='auto' scores: one candidate per dataset a model serves (each
+    with that dataset's threshold and grid; the network is loaded once), or only `dataset`'s."""
+    from .model import DCVModel, load_model
+
+    candidates = []
+    for entry in finetunable_models():
+        datasets = entry_datasets(entry)
+        if dataset is not None:
+            if dataset not in datasets:
+                continue
+            datasets = [dataset]
+        several = len(entry_datasets(entry)) > 1
+        try:
+            first = load_model(
+                name=entry["name"], dataset=datasets[0] if several else None, device=str(device)
+            )
+        except Exception as error:  # noqa: BLE001 -- offline, no token, pending weights: say so, go on
+            warn(f"start='auto': could not load {entry['name']} ({error}); it is not considered")
+            continue
+        candidates.append(first)
+        for other in datasets[1:] if several else []:
+            resolved = select_model(name=entry["name"], dataset=other)
+            candidates.append(DCVModel(resolved, first.network, first.device, first.weights_path))
+    return candidates
+
+
+def _candidate_label(model):
+    """A start candidate's name, with its dataset when the model serves several."""
+    entry = model.entry
+    return f"{entry['name']} ({entry['dataset']})" if len(entry_datasets(entry)) > 1 else entry["name"]
 
 
 def choose_start(train_items, candidates, voxel_size_nm=None, device="cpu", batch_size=1, verbose=True):
@@ -427,12 +496,12 @@ def choose_start(train_items, candidates, voxel_size_nm=None, device="cpu", batc
         )
         thickness = float(np.median([v.voxel_size_nm[0] for v in volumes]))
         results.append((score, -abs(thickness - model.voxel_size_nm[0]), model, volumes, metric))
-        _say(verbose, f"  zero-shot {metric} of {model.entry['name']} on your training data: {score:.3f}")
+        _say(verbose, f"  zero-shot {metric} of {_candidate_label(model)} on your training data: {score:.3f}")
     results.sort(key=lambda r: (round(r[0], 2), r[1]), reverse=True)
     best = results[0]
-    scores = {r[2].entry["name"]: round(r[0], 4) for r in results}
+    scores = {_candidate_label(r[2]): round(r[0], 4) for r in results}
     why = (
-        f"start='auto' chose {best[2].entry['name']}: the best zero-shot {best[4]} on your training "
+        f"start='auto' chose {_candidate_label(best[2])}: the best zero-shot {best[4]} on your training "
         f"volumes ({', '.join(f'{k} {v:.3f}' for k, v in scores.items())}); ties within 0.01 go to the "
         "model whose section thickness is closer to yours"
     )
@@ -788,7 +857,8 @@ def _nnunet_stepper(network, architecture, settings, device):
     patch = (settings["crop_px"], settings["crop_px"])
 
     def step(training_set, rng, generator):
-        images, labels = training_set.sample(rng, settings["batch_size"])
+        # crop_px is unused by CaseSet (the patch is the model's) but needed by _MixedSet (replay)
+        images, labels = training_set.sample(rng, settings["batch_size"], settings["crop_px"])
         images = torch.from_numpy(images).to(device)
         labels = torch.from_numpy(labels).to(device)
         images, labels = nnunet2d_train.augment(images, labels, patch, rng, generator)
@@ -824,7 +894,7 @@ def _train(
         log_rows.append(dict(round=round_label, step=0, loss="", lr="", val_score=best_score, metric=metric))
     stale, stopped_early, started, running = 0, False, time.time(), []
     validation_seconds = 0.0  # time spent validating, left out of the training-time column
-    network.train()
+    _train_mode(network)
     for step in range(1, iterations + 1):
         loss, lr = step_fn(training_set, rng, generator)
         running.append(loss)
@@ -1092,8 +1162,8 @@ def _n_parameters(network):
 
 
 def _freeze_encoder(network):
-    """Stop gradients into network.encoder (both architectures have one); returns the number of
-    frozen parameters."""
+    """Stop gradients into network.encoder (both architectures have one) and keep it in eval
+    mode while training (BatchNorm statistics frozen too); returns the number of frozen parameters."""
     encoder = getattr(network, "encoder", None)
     if encoder is None:
         raise ValueError("freeze_encoder: this network has no encoder module")
@@ -1101,6 +1171,7 @@ def _freeze_encoder(network):
     for parameter in encoder.parameters():
         parameter.requires_grad_(False)
         n += parameter.numel()
+    network.dcvdetect_frozen_encoder = True  # _train_mode keeps the encoder in eval mode
     return n
 
 
@@ -1285,21 +1356,7 @@ def finetune(
             reason = "start='auto': each released model would be scored zero-shot on the training volumes"
             train_volumes = [as_annotated_volume(i, voxel_size_nm, select_model("banc")) for i in train_items]
         else:
-            candidates = []
-            for entry in finetunable_models():
-                try:
-                    from .model import load_model
-
-                    several = len(entry_datasets(entry)) > 1
-                    candidates.append(
-                        load_model(
-                            name=entry["name"],
-                            dataset=(dataset or "banc") if several else None,
-                            device=str(device),
-                        )
-                    )
-                except Exception as error:  # noqa: BLE001 -- offline, no token: say so and go on
-                    warn(f"start='auto': could not load {entry['name']} ({error}); it is not considered")
+            candidates = _auto_candidates(dataset, device)
             if not candidates:
                 raise RuntimeError(
                     "start='auto' could not load any released model; pass start=None or a path"

@@ -33,7 +33,7 @@ def test_network_shapes_and_deep_supervision(tiny_nnunet):
 def test_real_architecture_scales():
     from dcvdetect.registry import select_model
 
-    architecture = select_model("banc")["architecture"]
+    architecture = select_model(name="joint_fafb_banc_v1", dataset="banc")["architecture"]
     scales = N.deep_supervision_scales(architecture)
     assert len(scales) == 7 and scales[0] == [1.0, 1.0] and scales[-1] == [1 / 64, 1 / 64]
     assert N.deep_supervision_output_shapes(architecture, (512, 512))[-1] == (8, 8)
