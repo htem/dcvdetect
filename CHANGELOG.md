@@ -4,7 +4,7 @@ All notable changes to dcvdetect. The format follows [Keep a Changelog](https://
 and versions follow [Semantic Versioning](https://semver.org/). Model releases are listed too:
 a new model is a minor version of the package.
 
-## [2.0.0] - unreleased
+## [2.0.0] - 2026-12-13
 
 The default detector changes: **`joint_fafb_banc_v1`**, one nnU-Net 2D model trained on the FAFB
 and BANC ground truth together, replaces the per-dataset v2 U-Nets as the model `load_model("banc")`,
