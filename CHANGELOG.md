@@ -4,9 +4,52 @@ All notable changes to dcvdetect. The format follows [Keep a Changelog](https://
 and versions follow [Semantic Versioning](https://semver.org/). Model releases are listed too:
 a new model is a minor version of the package.
 
-## [Unreleased]
+## [2.0.0] - unreleased
+
+The default detector changes: **`joint_fafb_banc_v1`**, one nnU-Net 2D model trained on the FAFB
+and BANC ground truth together, replaces the per-dataset v2 U-Nets as the model `load_model("banc")`,
+`load_model("fafb")` and the command line use. The v2 models of the preprint (`dcv-fafb-v2`,
+`dcv-banc-v2`) are unchanged and load by name. Hence the major version.
+
+### Added
+- `joint_fafb_banc_v1`: nnU-Net v2 (2.5.1), configuration 2d, 3 sections in as channels, the center
+  section predicted; trained on every painted section of the 46 FAFB and 46 BANC soma cutouts and
+  the v2 whole-cell training and validation cutouts. Per-dataset threshold (FAFB 0.4, BANC 0.6, the
+  best pooled one-to-one object F1 in cross-validation) and the same instancing as v2. Five-fold
+  cross-validation of the recipe, one-to-one matching at IoU >= 0.25: FAFB precision / recall / F1
+  0.893 / 0.878 / 0.886 (v2 0.826 / 0.868 / 0.846 at its 0.8), BANC 0.773 / 0.797 / 0.785 (v2 0.697 /
+  0.808 / 0.748). README "joint_fafb_banc_v1 and the preprint model (v2)".
+- `joint_fafb_banc_v1-cvf0`, its cross-validation fold-0 model, for the tests and for honest
+  held-out scores (`dcvdetect example banc` now uses it on fold-0 cutouts).
+- `dcvdetect.models.nnunet2d`: nnU-Net's preprocessing (crop to non-zero, per-case z-score), sliding
+  window (512 px patches, step 0.5, Gaussian weights) and mirroring test-time augmentation,
+  re-implemented with torch and `dynamic-network-architectures` 0.3.1 (a new dependency; nnU-Net
+  itself is not needed). Its output equals nnU-Net's own prediction (README "Exactness"). Also the
+  training-time pieces for fine-tuning: deep-supervision outputs, scales, weights and targets, and
+  nnU-Net's Dice + cross-entropy loss with the ignore label. Apache-2.0 notice in `LICENSES/`.
+- `tta=` / `--tta on|off` (nnU-Net models): mirroring, on by default as evaluated; off is about 4x
+  faster.
+- `groundtruth.HELD_OUT_CV_FOLD_0`: the cutouts held out from the fold-0 models.
 
 ### Changed
+- Registry schema 2: an entry can serve several datasets (`"datasets"`, with `"per_dataset"`
+  threshold, grid, input and metrics). `select_model()` returns the entry resolved for one dataset,
+  so `entry["threshold"]` and `entry["voxel_size_nm"]` read as before; schema-1 entries are read
+  unchanged. `load_model(name=...)` of a several-dataset model takes `dataset=`.
+  `registry.entry_datasets()` and `registry.resolve_entry()` are new.
+- `load_model()`'s `dataset` defaults to `None`, meaning `"banc"` unless `name=` is given.
+- `dcvdetect models` lists one line per model and dataset, with cross-validated object
+  precision / recall / F1.
+- Run provenance (`dcvdetect.json`) records the dataset and the architecture; `dcvdetect triage`
+  reads the dataset from it.
+- The README parameter table has columns for the default model (BANC, FAFB) and the v2 models.
+- Fine-tuning starts from the U-Net (v2) models: `start="auto"`, `"fafb"` and `"banc"` pick among
+  them, and an nnU-Net start model is refused with a clear error until fine-tuning is ported.
+
+### Unchanged
+- Instancing, metrics, scoring and the v2 models' weights and results.
+
+### Changed (since 1.0.0, before the new model)
 - The annotation guide is cited as Methods S1 of the paper (was Supplemental Information 1), and
   the weights-download docstring, warning and README say that the repository is public: release
   assets download anonymously and a GitHub token is optional (it only raises the API rate limit).
@@ -15,7 +58,7 @@ a new model is a minor version of the package.
   `docs/finetuning.md` and the two worked fine-tuning examples to `docs/finetuning-examples.md`.
   `tools/gen_param_table.py` now writes the fine-tuning options table in `docs/finetuning.md`.
 
-### Added
+### Added (since 1.0.0, before the new model)
 - Optional triage step on detected DCVs: `dcvdetect triage RUN EM` and `dcvdetect.load_triage()`,
   `TriageModel.call()`, `dcvdetect.triage()`. The triage network of one connectome scores each DCV
   from a 256 nm EM crop and adds `p_np`, `p_nonnp`, `p_ser`, `p_oa`, `triage_call`, `np_dcv` and

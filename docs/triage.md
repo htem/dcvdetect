@@ -5,6 +5,11 @@ of one connectome and adds the call to the DCV table. The README section
 [Triage](../README.md#triage-which-dcvs-look-neuropeptidergic) shows how to run it; this page defines
 the input, the output and what was checked.
 
+The triage networks were trained, and their thresholds set, on DCVs detected by the v2 models
+(`dcv-banc-v2`, `dcv-fafb-v2`). They have not been validated on detections of the default detector
+since dcvdetect 2.0, `joint_fafb_banc_v1`; for the paper's call, detect with `--model-name
+dcv-banc-v2` (or `dcv-fafb-v2`).
+
 ## What the call means
 
 - `np_dcv` marks DCVs that are **enriched** for neuropeptide content. It is not a pure set. The

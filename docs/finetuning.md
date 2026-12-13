@@ -5,6 +5,10 @@ The [README](../README.md#fine-tuning-on-your-own-data) shows how to run `dcvdet
 option, and reports how the defaults were chosen. Two worked examples with their output are in
 [finetuning-examples.md](finetuning-examples.md).
 
+Fine-tuning trains KMD's U-Net, so it starts from the preprint's v2 models (`dcv-fafb-v2`,
+`dcv-banc-v2`) or from scratch; "the released models" below means these two. The default detector
+since dcvdetect 2.0, `joint_fafb_banc_v1` (an nnU-Net), cannot be fine-tuned yet.
+
 **Contents:** [Two kinds of annotation](#two-kinds-of-annotation) · [Inputs](#inputs) ·
 [Annotating in WebKnossos](#annotating-in-webknossos) · [What happens](#what-happens) ·
 [Replaying our ground truth](#replaying-our-ground-truth) · [The recipe](#the-recipe) ·

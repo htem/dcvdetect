@@ -2,11 +2,14 @@ name: regression
 
 # The real-data checks. They read the ground truth from gs://brain-and-nerve-cord_exports/dcv/
 # and need the repository secret GCP_SA_KEY (a Google service-account key with read access
-# there); without it the job says so and stops. The private release weights download with the
-# built-in GITHUB_TOKEN.
+# there); without it the job says so and stops. The release weights download with the built-in
+# GITHUB_TOKEN.
 # 1. tests/test_regression.py on dcvsoma51 (the bucket's FAFB copy holds KMD's 50 nm-filtered
 #    painting): his published numbers (voxel P/R 0.9139 / 0.8129) and the per-section metrics.
-# 2. The BANC ground-truth example.
+#    The same file checks joint_fafb_banc_v1-cvf0 on dcvsoma51 against the cross-validation's score
+#    of nnU-Net's own prediction; like the published-numbers test, it skips on a copy without the
+#    50 nm-filtered painting. Its weights download from release v2.0.0.
+# 2. The BANC ground-truth example (the joint model's fold-0 model on held-out cutouts).
 on:
   workflow_dispatch:
   schedule:
