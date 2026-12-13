@@ -508,9 +508,12 @@ dcvdetect.load_model(model="vesiclepy").detect(em, voxel_size_nm=..., dense_core
   grey level, in under 0.002% of voxels.
 - **On fly EM, zero-shot.** It under-detects DCVs. On dcvsoma51 its dense-core vesicles cover 35%
   of the painted DCV voxels in the scored region (voxel recall 0.35, precision 0.65; 50 nm floor,
-  `cell_seg` minus a 64 px border), against 0.81 / 0.91 for our FAFB fold-0 model on the same
-  cutout. These are single-cutout numbers; the full comparison (both datasets, zero-shot and
-  fine-tuned) will be in the `dcv_gt` part of the paper's code.
+  `cell_seg` minus a 64 px border), against 0.92 / 0.79 for `joint_fafb_banc_v1-cvf0`, the joint
+  model's cross-validation fold-0 model, which was not trained on dcvsoma51 (its FAFB threshold
+  0.4; `tests/test_regression.py`). These are single-cutout numbers; the full comparison (both
+  datasets, zero-shot and fine-tuned, made against the v2 models) is in
+  [htem/drosophila_dense_core_vesicles](https://github.com/htem/drosophila_dense_core_vesicles)
+  (`dcv_gt/vesiclepy/`).
 - **Later.** Fly-adapted VesiclePy weights from that comparison may be added as
   `vesiclepy-ft-fafb` / `vesiclepy-ft-banc`, under the same MIT notice.
 
