@@ -184,6 +184,10 @@ def test_freeze_encoder_trains_the_decoder_only(tiny_nnunet_model, tmp_path):
     assert encoder and all(torch.equal(start[k], tuned[k]) for k in encoder)
     if result.report["selection"]["best_step"]:  # a checkpoint after step 0 was kept
         assert any(not torch.equal(start[k], tuned[k]) for k in decoder)
+    # the returned network is not left frozen: fine-tuning it again trains the encoder too
+    network = result.model.network
+    assert all(p.requires_grad for p in network.encoder.parameters())
+    assert not getattr(network, "dcvdetect_frozen_encoder", False)
 
 
 def test_nnunet_patch_must_fit_the_network(tiny_nnunet_model, tmp_path):
@@ -303,7 +307,8 @@ def test_auto_scores_a_several_dataset_model_once_per_dataset(tiny_nnunet, monke
     )
     assert sum(name == "joint_fafb_banc_v1" for name, _ in loaded) == 1  # the network is loaded once
     only_fafb = [_candidate_label(m) for m in _auto_candidates("fafb", torch.device("cpu"))]
-    assert set(only_fafb) == {"joint_fafb_banc_v1 (fafb)", "dcv-fafb-v2"}
+    # dataset= picks the joint model's settings only; every one-dataset model still competes
+    assert set(only_fafb) == {"joint_fafb_banc_v1 (fafb)", "dcv-fafb-v2", "dcv-banc-v2"}
 
 
 def test_start_banc_falls_back_while_the_joint_weights_are_pending(
@@ -370,3 +375,15 @@ def test_banc_example_always_scores_the_models_threshold(tiny_nnunet_model, tmp_
             ["bancdcvsoma000"], out_dir=tmp_path, device="cpu", thresholds=[0.3]
         )
     assert sorted(pooled["threshold"]) == [0.3, tiny_nnunet_model.threshold]
+
+
+def test_benchmark_passes_dataset_only_to_several_dataset_models():
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import finetune_benchmark
+
+    assert finetune_benchmark._serves_several("joint_fafb_banc_v1-cvf0")
+    assert not finetune_benchmark._serves_several("dcv-fafb-v2")
+    assert not finetune_benchmark._serves_several("no-such-model")

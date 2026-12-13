@@ -187,8 +187,8 @@ dcvdetect detect  $BANC --roi $ROI --output bancdcvsoma000_bossdb.zarr --metrics
 The voxel size is read from the volume, and `--dataset banc` (BANC settings of the default model)
 is the default. `detect` writes the files listed under [Outputs](#outputs). The numbers below and
 in [docs/walkthrough.md](docs/walkthrough.md) were recorded with dcvdetect 1.0 and the v2 BANC
-model (add `--model-name dcv-banc-v2` to reproduce them); they will be re-recorded with
-`joint_fafb_banc_v1` when its weights are released. With v2, `detect` finds 3,020 DCVs (3,797 DCV
+model (add `--model-name dcv-banc-v2` to reproduce them); `joint_fafb_banc_v1` gives other
+numbers. With v2, `detect` finds 3,020 DCVs (3,797 DCV
 sections) in under a minute on a laptop CPU; `joint_fafb_banc_v1` takes longer (see
 [cost](#joint_fafb_banc_v1-and-the-preprint-model-v2)).
 
@@ -550,8 +550,8 @@ code with an exporter that writes the weights file and the registry entry (U-Net
 `dcv_segmentation` part of the paper's code); a new default model is a new major version of
 dcvdetect.
 
-**Weights** (release assets, sha256): `joint_fafb_banc_v1.pt` (v2.0.0, 185 MB; released after
-its all-data training finishes), `joint_fafb_banc_v1-cvf0.pt` `46fc5293...` (v2.0.0, its
+**Weights** (release assets, sha256): `joint_fafb_banc_v1.pt` `3fa48a3a...` (v2.0.0,
+185 MB), `joint_fafb_banc_v1-cvf0.pt` `46fc5293...` (v2.0.0, its
 cross-validation fold-0 model, for the tests and the held-out example), `dcv-fafb-v2.pt`
 `9bfaa9de...`, `dcv-banc-v2.pt` `a9affcd8...` and `dcv-fafb-v2-cvf0.pt` `f4b3cc18...` (v0.1.0).
 Full hashes and source checkpoints are in `src/dcvdetect/models.json`.

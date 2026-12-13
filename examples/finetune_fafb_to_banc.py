@@ -32,7 +32,8 @@ args = parser.parse_args()
 train = dcvdetect.fetch_cutout("bancdcvsoma000")
 val = dcvdetect.fetch_cutout("bancdcvsoma040")
 # dataset= picks the BANC settings of a model that serves both (joint); a v2 model has its own
-several = len(entry_datasets(next(e for e in load_registry()["models"] if e["name"] == args.start))) > 1
+named = next((e for e in load_registry()["models"] if e["name"] == args.start), None)
+several = named is not None and len(entry_datasets(named)) > 1
 short = {} if args.gpu_defaults else dict(iterations=300, val_every=50, early_stopping=None)
 result = dcvdetect.finetune(
     [str(train)],

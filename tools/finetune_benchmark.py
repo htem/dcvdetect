@@ -77,6 +77,14 @@ def split(args):
     return train, validation, validation
 
 
+def _serves_several(name):
+    """True when the registry entry `name` serves several datasets (dataset= applies to it)."""
+    from dcvdetect.registry import entry_datasets, load_registry
+
+    entry = next((e for e in load_registry()["models"] if e["name"] == name), None)
+    return entry is not None and len(entry_datasets(entry)) > 1
+
+
 def run_name(args):
     start = args.start.replace("_", "-")
     lr = f"_lr{args.lr:g}" if args.lr else ""
@@ -150,7 +158,7 @@ def cmd_run(args):
             val=[str(folder / f"{name}.zarr") for name in validation],
             start=args.start,
             start_weights=args.start_weights,
-            dataset=args.target,
+            dataset=args.target if _serves_several(args.start) else None,
             out_dir=run_dir,
             voxel_size_nm=voxel,
             iterations=args.iterations,

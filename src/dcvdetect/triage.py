@@ -466,7 +466,8 @@ class TriageModel:
     Example
     -------
     >>> triage = dcvdetect.load_triage("banc", weights="dcv_triage_checkpoints.zip")
-    >>> table = triage.call(dcvs.table, em, dcvs.labels, voxel_size_nm=(45, 4, 4), detected_with="banc")
+    >>> table = triage.call(dcvs.table, em, dcvs.labels, voxel_size_nm=(45, 4, 4), detected_with="banc",
+    ...                     detector=dcvs.provenance)
     >>> table["np_dcv"].mean()
     """
 
@@ -580,9 +581,10 @@ class TriageModel:
         invert: bool = False,
         batch_size: int = 1024,
         verbose: bool = False,
-        detector: str | None = None,
+        detector: Any = None,
         detector_architecture: str | None = None,
         allow_other_detector: bool = False,
+        detector_checked: bool = False,
     ) -> Table:
         """Score every DCV of a detection table and add the call.
 
@@ -598,14 +600,17 @@ class TriageModel:
             this model's dataset); None skips that check, with a warning
         threshold : threshold on p_np instead of the model's
         allow_other_dataset : run on EM or detections of the other dataset anyway (warns)
-        detector, detector_architecture : the model that detected the DCVs (its registry name and
-            architecture class, as a detection's provenance records them: dcvs.provenance["model"],
-            ["architecture"]). The triage networks were trained and calibrated on DCVs found by
-            the v2 U-Nets (dcv-fafb-v2, dcv-banc-v2); DCVs of any other detector, such as the
-            default joint_fafb_banc_v1, are refused unless allow_other_detector=True. None skips
-            the check, with a warning.
+        detector, detector_architecture : the model that detected the DCVs: its provenance
+            (dcvs.provenance, best: it records architecture, role and parent) or its registry name,
+            and optionally its architecture class. The triage networks were trained and calibrated
+            on DCVs found by the v2 U-Nets (dcv-fafb-v2, dcv-banc-v2); a model fine-tuned from one
+            (role and parent in its provenance) runs with a warning; DCVs of any other detector,
+            such as the default joint_fafb_banc_v1, are refused unless allow_other_detector=True.
+            None skips the check, with a warning.
         allow_other_detector : score DCVs of a detector other than the v2 models anyway (warns;
             the calls are then not validated)
+        detector_checked : the caller already ran check_detector (the CLI does, before it loads
+            the triage weights), so it is not run (or warned about) again
 
         Returns
         -------
@@ -616,6 +621,8 @@ class TriageModel:
         from .registry import select_model
         from .volume import Volume, open_volume
 
+        if not detector_checked:  # before opening anything
+            check_detector(detector, detector_architecture, allow_other_detector)
         if not isinstance(em, Volume):
             em = open_volume(
                 em,
@@ -626,7 +633,6 @@ class TriageModel:
                 invert=invert,
                 resample="on",
             )
-        check_detector(detector, detector_architecture, allow_other_detector)
         native = self.check_input(em, detected_with, allow_other_dataset)
         cutter = CropCutter(em, labels, native)
         if cutter.stride != 2:
@@ -714,39 +720,81 @@ class TriageModel:
 TRIAGE_DETECTORS = ("dcv-fafb-v2", "dcv-banc-v2")
 
 
-def is_triage_detector(detector: str | None, architecture: str | None = None) -> bool:
-    """True when DCVs come from a detector the triage models were trained on: a v2 U-Net
-    (dcv-fafb-v2, dcv-banc-v2, or a model fine-tuned from one, named dcv-<dataset>-v2-ft-...).
+def detector_record(detector: Any = None, architecture: str | None = None) -> dict[str, Any]:
+    """The detector of a DCV table as {model, architecture, role, parent}: from a detection's
+    provenance dict (dcvs.provenance, or a run's dcvdetect.json), or from a model name.
+
+    Example
+    -------
+    >>> detector_record("dcv-banc-v2")["model"]
+    'dcv-banc-v2'
+    """
+    if isinstance(detector, dict):
+        record = {
+            "model": detector.get("model"),
+            "architecture": detector.get("architecture"),
+            "role": detector.get("role"),
+            "parent": detector.get("parent"),
+        }
+    else:
+        record = {"model": detector, "architecture": None, "role": None, "parent": None}
+    if architecture is not None:
+        record["architecture"] = architecture
+    return record
+
+
+def is_triage_detector(detector: Any, architecture: str | None = None) -> str | None:
+    """Whether DCVs come from a detector the triage models were trained on.
+
+    Returns "v2" for a v2 U-Net (dcv-fafb-v2, dcv-banc-v2), "v2 fine-tune" for a model
+    fine-tuned from one (read from the role and parent its provenance records, whatever its
+    name), and None otherwise.
 
     Example
     -------
     >>> is_triage_detector("dcv-banc-v2"), is_triage_detector("joint_fafb_banc_v1", "nnUNet2D")
-    (True, False)
+    ('v2', None)
     """
-    if architecture not in (None, "UNet"):
-        return False
-    return detector is not None and any(
-        detector == name or detector.startswith(f"{name}-") for name in TRIAGE_DETECTORS
-    )
+    record = detector_record(detector, architecture)
+    if record["architecture"] not in (None, "UNet"):
+        return None
+    if record["role"] == "fine_tuned":
+        return "v2 fine-tune" if record["parent"] in TRIAGE_DETECTORS else None
+    return "v2" if record["model"] in TRIAGE_DETECTORS else None
 
 
-def check_detector(detector: str | None, architecture: str | None, allow_other_detector: bool) -> None:
+def check_detector(detector: Any, architecture: str | None, allow_other_detector: bool) -> None:
     """Refuse (or, with allow_other_detector, loudly accept) DCVs of a detector the triage
-    networks were not trained on; warn when the detector is not known."""
-    if detector is None and architecture is None:
+    networks were not trained on; warn for a fine-tune of a v2 model (its outlines moved) and when
+    the detector is not known.
+
+    detector : a model name, or a detection's provenance dict (dcvs.provenance / dcvdetect.json)
+    """
+    record = detector_record(detector, architecture)
+    trained_on = f"the v2 U-Nets ({', '.join(TRIAGE_DETECTORS)})"
+    if record["model"] is None and record["architecture"] is None:
         warn(
             "the detector of these DCVs is not known, so it is not checked: the triage models were "
-            f"trained and calibrated on DCVs of the v2 U-Nets ({', '.join(TRIAGE_DETECTORS)}) only"
+            f"trained and calibrated on DCVs of {trained_on} only"
         )
         return
-    if is_triage_detector(detector, architecture):
+    kind = is_triage_detector(record)
+    if kind == "v2":
         return
+    if kind == "v2 fine-tune":
+        warn(
+            f"these DCVs were detected by {record['model']}, fine-tuned from {record['parent']}: the triage "
+            f"models were trained on DCVs of {trained_on}, and fine-tuning changes DCV outlines and sizes, "
+            "so check the calls on a few DCVs"
+        )
+        return
+    name = record["model"] or "a detector whose name is not recorded"
+    architecture_text = record["architecture"] or "architecture not recorded"
+    parent = f", fine-tuned from {record['parent']}" if record["role"] == "fine_tuned" else ""
     message = (
-        f"these DCVs were detected by {detector} ({architecture or 'architecture not recorded'}), but "
-        "the triage models were trained and calibrated on DCVs of the v2 U-Nets "
-        f"({', '.join(TRIAGE_DETECTORS)}): "
-        "another detector's outlines, sizes and crops differ, so p_np and the NP-DCV call are not validated "
-        "for them"
+        f"these DCVs were detected by {name} ({architecture_text}{parent}), but the triage models were "
+        f"trained and calibrated on DCVs of {trained_on}: another detector's outlines, sizes and crops "
+        "differ, so p_np and the NP-DCV call are not validated for them"
     )
     if not allow_other_detector:
         raise ValueError(
@@ -822,7 +870,7 @@ def triage(
     >>> prob, dcvs = v2.detect(em, voxel_size_nm=(45, 4, 4))
     >>> called = dcvdetect.triage(dcvs.table, em, dcvs.labels, voxel_size_nm=(45, 4, 4),
     ...                           dataset="banc", detected_with="banc",
-    ...                           detector=dcvs.provenance["model"])
+    ...                           detector=dcvs.provenance)
     >>> called["np_dcv"].mean()      # share of DCVs called neuropeptidergic
     """
     model = load_triage(dataset, weights=weights, device=device)

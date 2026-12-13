@@ -525,6 +525,12 @@ def cmd_triage(args):
     dataset = args.dataset or detected_with
     if dataset not in ("banc", "fafb"):
         raise SystemExit("the run does not say which detector made it; choose --dataset banc or fafb")
+    from .triage import check_detector
+
+    try:  # before the triage weights are fetched: a refused run downloads nothing
+        check_detector(provenance, None, args.allow_other_detector)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     model = dcvdetect.load_triage(dataset, weights=args.weights, device=args.device)
     print(model, file=sys.stderr)
     try:
@@ -540,9 +546,9 @@ def cmd_triage(args):
             allow_other_dataset=args.allow_other_dataset,
             invert=args.invert,
             verbose=args.verbose,
-            detector=provenance.get("model"),
-            detector_architecture=provenance.get("architecture"),
+            detector=provenance,
             allow_other_detector=args.allow_other_detector,
+            detector_checked=True,  # checked (and warned about) above, before loading
         )
     except ValueError as error:
         raise SystemExit(str(error)) from error

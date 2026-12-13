@@ -546,6 +546,8 @@ class DCVModel:
             "model": e["name"],
             "dataset": e.get("dataset"),
             "architecture": e.get("architecture", {}).get("class", "UNet"),
+            "role": e.get("role"),
+            "parent": (e.get("parent") or {}).get("name"),
             "model_version": e["version"],
             "model_release_date": e["release_date"],
             "weights_sha256": e["weights"]["sha256"],

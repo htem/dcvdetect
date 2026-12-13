@@ -439,18 +439,17 @@ def _load_start(start, device, dataset=None, start_weights=None):
 
 
 def _auto_candidates(dataset, device):
-    """The released models start='auto' scores: one candidate per dataset a model serves (each
-    with that dataset's threshold and grid; the network is loaded once), or only `dataset`'s."""
+    """The released models start='auto' scores. Every one-dataset model is a candidate, as
+    before 2.0; a model that serves several datasets is one candidate per dataset (each with that
+    dataset's threshold and grid; the network is loaded once), or only `dataset`'s when given."""
     from .model import DCVModel, load_model
 
     candidates = []
     for entry in finetunable_models():
         datasets = entry_datasets(entry)
-        if dataset is not None:
-            if dataset not in datasets:
-                continue
+        several = len(datasets) > 1
+        if several and dataset is not None:
             datasets = [dataset]
-        several = len(entry_datasets(entry)) > 1
         try:
             first = load_model(
                 name=entry["name"], dataset=datasets[0] if several else None, device=str(device)
@@ -482,7 +481,8 @@ def choose_start(train_items, candidates, voxel_size_nm=None, device="cpu", batc
 
     Returns
     -------
-    (best DCVModel, its AnnotatedVolumes, reason, {model name: score})
+    (best DCVModel, its AnnotatedVolumes, reason, {candidate label: score}); a candidate label is
+    the model's name, with its dataset for a model that serves several ("joint_fafb_banc_v1 (fafb)")
 
     Example
     -------
@@ -1175,6 +1175,13 @@ def _freeze_encoder(network):
     return n
 
 
+def _unfreeze_encoder(network):
+    """Undo _freeze_encoder after training: gradients on and the eval-mode flag gone."""
+    for parameter in network.encoder.parameters():
+        parameter.requires_grad_(True)
+    network.dcvdetect_frozen_encoder = False
+
+
 def _weights_sha256(start_model, start_entry):
     """sha256 of the weights file the start model was loaded from (the registry's if unknown)."""
     path = getattr(start_model, "weights_path", None)
@@ -1583,6 +1590,8 @@ def finetune(
         rounds.append(dict(round=2, best_step=step2, best_score=score2, steps_run=steps2, seconds=seconds2))
         network.load_state_dict(state2)
         best_score, best_step, stopped, steps_run = score2, step2, stopped2, steps_run + steps2
+    if freeze_encoder:
+        _unfreeze_encoder(network)  # the returned model trains normally if fine-tuned again
     network.eval()
     if val_volumes and best_step == 0 and start_model is not None:
         warn(

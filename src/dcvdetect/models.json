@@ -183,7 +183,7 @@
       "per_dataset": {
         "fafb": {
           "threshold": 0.4,
-          "threshold_rationale": "set to 0.4 by the exporter",
+          "threshold_rationale": "best pooled one-to-one object F1 (IoU >= 0.25) on the cross-validation threshold grid",
           "voxel_size_nm": [
             40.0,
             8.0,
@@ -289,7 +289,7 @@
         },
         "banc": {
           "threshold": 0.6,
-          "threshold_rationale": "set to 0.6 by the exporter",
+          "threshold_rationale": "best pooled one-to-one object F1 (IoU >= 0.25) on the cross-validation threshold grid",
           "voxel_size_nm": [
             45.0,
             8.0,
