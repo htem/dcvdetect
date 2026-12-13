@@ -119,8 +119,11 @@ def score_on(model, volumes, batch_size):
 
 
 def _set_sweep(values):
-    import dcvdetect.finetune as finetune_module
+    import sys
 
+    import dcvdetect.finetune  # noqa: F401 -- the module (dcvdetect.finetune is also a function)
+
+    finetune_module = sys.modules["dcvdetect.finetune"]
     saved = finetune_module.SWEEP
     finetune_module.SWEEP = values
     return saved
