@@ -125,7 +125,7 @@ def measure(
 
     Returns
     -------
-    Table, one row per DCV section (README "Metrics").
+    Table, one row per DCV section (docs/reference.md "Metrics").
 
     Example
     -------

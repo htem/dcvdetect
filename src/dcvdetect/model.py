@@ -454,7 +454,7 @@ class DCVModel:
 
         Returns
         -------
-        Table, one row per 2D section of each DCV (see README "Metrics").
+        Table, one row per 2D section of each DCV (see docs/reference.md "Metrics").
 
         Example
         -------
@@ -582,7 +582,7 @@ def load_model(
     Parameters
     ----------
     dataset : 'banc' (default) or 'fafb': the connectome whose EM yours resembles most in
-        staining and imaging (README "Choosing a model"). The default model,
+        staining and imaging (docs/reference.md "Choosing a model"). The default model,
         joint_fafb_banc_v1, was trained on both; the dataset sets its threshold, section
         thickness and 4 nm -> 8 nm rule. Or the folder (or its dcvdetect_model.json) written by
         dcvdetect.finetune: the model is then loaded from there, with its own threshold and
@@ -596,7 +596,7 @@ def load_model(
     device : 'cuda', 'cpu', 'mps'...; default CUDA if available, else CPU.
     download : allow downloading the weights from the GitHub release.
     model : None (our DCV detectors, the default) or "vesiclepy" for the third-party
-        VesiclePy model (MIT; see README "Third-party models"), returned as a
+        VesiclePy model (MIT; see docs/reference.md "Third-party models"), returned as a
         VesiclePyDetector whose detect() takes dense_core_only=True to keep only vesicles its
         classifier calls dense-cored.
 

@@ -1,9 +1,9 @@
 """parameters.py -- every user-facing parameter in one list: Python name, CLI flag, default,
 unit, effect and when to change it.
 
-The CLI builds its flags from this list, and tools/gen_param_table.py builds the README's
+The CLI builds its flags from this list, and tools/gen_param_table.py builds the reference's
 "Parameters" table from it and the registry, so the documentation cannot drift from the code
-(tests/test_docs.py fails when the README table is stale).
+(tests/test_docs.py fails when the table in docs/reference.md is stale).
 
 A default given as "registry:<a>.<b>" is read from each model's registry entry, so models
 can differ; any other default is the same for every model.

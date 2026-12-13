@@ -153,8 +153,7 @@ RECIPE_SOURCES = {
     "eval/README.md:35-36, eval/scripts/plot_banc_threshold_compare.py:7-10",
     "fine-tune iterations / validation interval / early stopping / lr": "dcvdetect, measured: "
     "docs/benchmarks/finetune_sweep.csv (tools/finetune_sweep.py)",
-    "threshold re-tuning / replay / point labels": "dcvdetect "
-    "choices, not KMD's (README 'Fine-tuning on your own data')",
+    "threshold re-tuning / replay / point labels": "dcvdetect choices, not KMD's (docs/finetuning.md)",
 }
 
 

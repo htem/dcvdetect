@@ -1,15 +1,53 @@
 # Triage: the per-DCV neuropeptide call
 
 `dcvdetect triage` runs after `dcvdetect detect`. It scores each detected DCV with the triage network
-of one connectome and adds the call to the DCV table. The README section
-[Triage](../README.md#triage-which-dcvs-look-neuropeptidergic) shows how to run it; this page defines
-the input, the output and what was checked.
+of one connectome and adds the call to the DCV table. This page shows how to run it and defines the
+input, the output and what was checked.
 
 Triage takes detections of the v2 models (`dcv-banc-v2`, `dcv-fafb-v2`) and of the default
 detector since dcvdetect 2.0, `joint_fafb_banc_v1` (and its fold-0 model). The triage networks were
 trained, and their thresholds set, on DCVs detected by the v2 models; on the joint model's detections
 the calls have not been separately benchmarked (the joint model also finds paler DCVs, which may score
 lower `p_np`). The paper's NP-DCV call used v2 detections (`--model-name dcv-banc-v2` or `dcv-fafb-v2`).
+
+## How to run it
+
+```bash
+dcvdetect detect my_em.zarr/raw --voxel-size 45 4 4 --dataset banc --domain cell --output run.zarr
+dcvdetect triage run.zarr my_em.zarr/raw --dataset banc --weights dcv_triage_checkpoints.zip
+```
+
+```python
+import dcvdetect
+
+model = dcvdetect.load_model("banc")  # joint_fafb_banc_v1; name="dcv-banc-v2" for the paper's call
+prob, dcvs = model.detect(em, voxel_size_nm=(45, 4, 4))
+triage = dcvdetect.load_triage("banc", weights="dcv_triage_checkpoints.zip")
+called = triage.call(
+    dcvs.table,
+    em,
+    dcvs.labels,
+    voxel_size_nm=(45, 4, 4),
+    detected_with="banc",
+    detector=dcvs.provenance,
+)
+called["np_dcv"].mean()  # share of DCVs called neuropeptidergic
+```
+
+`triage` reads the run's `labels` and `dcvs` table, cuts one 256 nm EM crop per DCV, and writes
+the table back with seven more columns. `dcvdetect_triage.json` in the run folder records the
+model, the weights and the threshold.
+
+| option (CLI / Python) | what | default |
+|---|---|---|
+| `--dataset banc\|fafb` / `load_triage("banc")` | which triage model | the dataset of the detector that made the run |
+| `--weights` / `weights=` | `dcv_triage_checkpoints.zip`, or a folder with the `.pt` files | `$DCVDETECT_WEIGHTS`, the cache, then a download |
+| `--threshold` / `threshold=` | threshold on `p_np`, 0-1 | the model's |
+| `--allow-other-dataset` / `allow_other_dataset=True` | run on EM or detections of the other connectome anyway (warns; not validated) | off |
+| `--allow-other-detector` / `allow_other_detector=True` | score DCVs of a detector outside the v2 and joint models (e.g. VesiclePy) anyway (warns; not validated) | off |
+| (from the run) / `detector=`, `detector_architecture=` | the model that detected the DCVs, checked against the v2 and joint models (fine-tunes of them warn) | the run's `dcvdetect.json` (CLI); not checked, with a warning, when not given (Python) |
+| `--out` | table to write | the run's `dcvs` table, in place |
+| `--voxel-size`, `--mip`, `--invert`, `--device` | as for `detect` | those `detect` recorded; cuda if present |
 
 ## What the call means
 

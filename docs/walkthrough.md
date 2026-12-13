@@ -6,7 +6,7 @@ model on BANC ground truth, and a run on public BANC EM from BossDB as if it wer
 These transcripts were recorded with dcvdetect 1.0, whose default was the v2 BANC model
 (`dcv-banc-v2`). To reproduce them exactly, add `--model-name dcv-banc-v2` (or
 `name="dcv-banc-v2"`). Since dcvdetect 2.0 the default is `joint_fafb_banc_v1` and `dcvdetect
-example banc` scores its fold-0 cross-validation model on held-out cutouts (README "Example"),
+example banc` scores its fold-0 cross-validation model on held-out cutouts (README "Example: held-out BANC ground truth"),
 which gives other numbers.
 
 ## The BANC model on BANC ground truth: full output
@@ -57,7 +57,7 @@ BANC=precomputed://https://bossdb-open-data.s3.amazonaws.com/bates_phelps_kim_ya
 ```
 
 **2. Choose the model.** This is BANC EM, so the BANC model (the default). See
-[Choosing a model](../README.md#choosing-a-model) for other data.
+[Choosing a model](reference.md#choosing-a-model) for other data.
 
 **3. Check the input** (the voxel size is read from the volume; nothing runs):
 

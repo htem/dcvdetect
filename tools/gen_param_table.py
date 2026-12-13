@@ -1,7 +1,7 @@
 """gen_param_table.py -- write the parameter tables from the code and the registry.
 
 The "Parameters" table sits between <!-- parameters:start --> and <!-- parameters:end --> in
-README.md; the fine-tuning table (dcvdetect.parameters.FINETUNE_PARAMETERS) between
+docs/reference.md; the fine-tuning table (dcvdetect.parameters.FINETUNE_PARAMETERS) between
 <!-- finetune-parameters:start --> and <!-- finetune-parameters:end --> in docs/finetuning.md.
 
     python tools/gen_param_table.py           # rewrite the tables
@@ -15,7 +15,7 @@ from pathlib import Path
 from dcvdetect.parameters import FINETUNE_PARAMETERS, NOT_APPLICABLE, PARAMETERS, default_for
 from dcvdetect.registry import select_model
 
-README = Path(__file__).resolve().parents[1] / "README.md"
+REFERENCE = Path(__file__).resolve().parents[1] / "docs" / "reference.md"
 FINETUNE_DOC = Path(__file__).resolve().parents[1] / "docs" / "finetuning.md"
 START, END = "<!-- parameters:start -->", "<!-- parameters:end -->"
 FT_START, FT_END = "<!-- finetune-parameters:start -->", "<!-- finetune-parameters:end -->"
@@ -92,7 +92,7 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     pages = [
-        (README, START, END, table()),
+        (REFERENCE, START, END, table()),
         (FINETUNE_DOC, FT_START, FT_END, finetune_table()),
     ]
     stale = []
@@ -109,7 +109,7 @@ def main():
             sys.exit(f"stale parameters tables in {', '.join(stale)}: run python tools/gen_param_table.py")
         print("parameters tables are up to date")
         return
-    print("wrote the parameters tables in README.md and docs/finetuning.md")
+    print("wrote the parameters tables in docs/reference.md and docs/finetuning.md")
 
 
 if __name__ == "__main__":

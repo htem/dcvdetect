@@ -1,4 +1,4 @@
-"""Documentation that must not drift: the README parameters table and public docstrings."""
+"""Documentation that must not drift: the reference parameters table and public docstrings."""
 
 import inspect
 import subprocess
@@ -10,7 +10,7 @@ import dcvdetect
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_readme_parameter_table_is_current():
+def test_parameter_tables_are_current():
     result = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "gen_param_table.py"), "--check"],
         capture_output=True,

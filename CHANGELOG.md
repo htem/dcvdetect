@@ -6,6 +6,14 @@ a new model is a minor version of the package.
 
 ## [Unreleased]
 
+### Changed
+- The README is a short front page: what dcvdetect does, install, quick start, the *Hydra*
+  fine-tuning example (no dense-core vesicle found before, 67 of 77 after), fine-tuning, models,
+  triage. The detail moved to `docs/reference.md` (choosing a model, own-data checks, outputs,
+  metrics, tuning, the parameters table, VesiclePy, what counts as a DCV, making ground truth) and
+  `docs/models.md` (scores, the joint model against v2, versions, exactness); triage usage to
+  `docs/triage.md`.
+
 ### Fixed
 - `finetune(relabel=True)`: `model.pt` now holds the relabel round's weights, the ones the report
   and threshold describe (it held round 1's).

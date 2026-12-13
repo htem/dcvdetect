@@ -170,7 +170,7 @@ class Segmentation:
     """Result of segment(): instance labels, one table row per DCV, optional metrics.
 
     labels          (Z, Y', X') uint32 on the instance grid (voxel_size_nm), 0 = background
-    table           Table, one row per DCV (see README "Outputs")
+    table           Table, one row per DCV (see docs/reference.md "Outputs")
     metrics         Table, one row per 2D section of each DCV (when EM was given), else None
     voxel_size_nm   (z, y, x) of `labels`
     params          the PostprocessParams used, as a dict (for provenance)

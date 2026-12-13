@@ -43,7 +43,7 @@ def load_registry():
 
     Returns
     -------
-    dict with "models": a list of entries (see README "Models and versions").
+    dict with "models": a list of entries (see docs/models.md).
 
     Example
     -------

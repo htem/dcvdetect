@@ -33,7 +33,7 @@ did not improve `joint_fafb_banc_v1`: use it unchanged.
 
 **Painted DCVs are the recommended path for the best accuracy.** Points are much faster to make,
 and they cost boundary accuracy: the outlines a points-trained model learns come from the start
-model (or from disks), so check its sizes and shapes, and the per-section [metrics](../README.md#metrics),
+model (or from disks), so check its sizes and shapes, and the per-section [metrics](reference.md#metrics),
 against a few painted DCVs before you use them.
 
 **How clicks become training targets** (`dcvdetect.pointlabels`). The start model predicts the
@@ -92,7 +92,7 @@ and section thicknesses far from the start model's are flagged.
 ## Annotating in WebKnossos
 
 *Painted:* paint DCVs with the brush in a volume annotation layer
-([Making more ground truth](../README.md#making-more-ground-truth)); download the annotation (a zip with the
+([Making more ground truth](reference.md#making-more-ground-truth)); download the annotation (a zip with the
 volume layer) and read it with the `webknossos` Python package, for example
 `with wk.Annotation.load("annotation.zip").temporary_volume_layer_copy() as layer:
 labels = layer.get_finest_mag().read()[0].transpose(2, 1, 0)` (x, y, z to z, y, x; check the

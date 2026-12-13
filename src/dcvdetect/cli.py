@@ -164,7 +164,7 @@ def parse_args(argv=None):
         help="optional: call which detected DCVs look neuropeptidergic (BANC and FAFB only)",
         description="Score every DCV of a `dcvdetect detect` output with the triage network of one "
         "connectome and add p_np, p_nonnp, p_ser, p_oa, triage_call, np_dcv and triage_ok to its DCV "
-        "table (README 'Triage'). np_dcv marks DCVs enriched for neuropeptide content, not a pure set. "
+        "table (docs/triage.md). np_dcv marks DCVs enriched for neuropeptide content, not a pure set. "
         "The BANC and FAFB models are separate and not interchangeable.",
     )
     p.add_argument("run", help="the output directory of `dcvdetect detect` (labels, dcvs table)")
@@ -230,7 +230,7 @@ def parse_args(argv=None):
     p = sub.add_parser(
         "finetune",
         help="improve a model on your annotated EM (painted DCVs or one click per DCV)",
-        description="Fine-tune a DCV model on annotated volumes (README 'Fine-tuning on your own data'). "
+        description="Fine-tune a DCV model on annotated volumes (docs/finetuning.md). "
         "Give zarrs in our ground-truth layout (volumes/em, volumes/dcv_annot, optional volumes/cell_seg) as "
         'arguments, or a JSON manifest: {"train": [{"em": ..., "labels": ... or "points": ..., '
         '"mask": ..., "crop": [z0, z1, y0, y1, x0, x1], "voxel_size_nm": [z, y, x]}, ...], '

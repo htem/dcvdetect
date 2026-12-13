@@ -1,7 +1,7 @@
 """The native nnU-Net 2D runtime (joint_fafb_banc_v1's code path), on tiny synthetic inputs.
 
 The network here is a 3-stage PlainConvUNet with random weights and 64 px patches; the real
-model's agreement with nnU-Net itself is the parity check (README "Models and versions").
+model's agreement with nnU-Net itself is the parity check (docs/models.md).
 """
 
 import numpy as np
