@@ -291,23 +291,30 @@ def cmd_summarise(args):
     if sweep:
         panels = sorted({(s["target"], s["n_train"]) for _, s in sweep})
         fig, axes = plt.subplots(1, len(panels), figsize=(4.2 * len(panels), 3.4), sharey=True, squeeze=False)
-        styles = {}
-        palette = ["#08306b", "#2171b5", "#6baed6", "#a50f15", "#ef3b2c", "#fc9272", "#238b45", "#74c476"]
+        handles = {}
+        joint_colours = ["#08306b", "#2171b5", "#6baed6", "#c6dbef"]
+        lrs = sorted({s["lr"] for _, s in sweep if s["start_architecture"] != "UNet"})
         for ax, (target, n) in zip(axes[0], panels):
-            for run_dir, s in sorted(sweep, key=lambda x: (x[1]["start"], -x[1]["lr"])):
+            for run_dir, s in sorted(sweep, key=lambda x: (x[1]["start"], x[1]["lr"])):
                 if (s["target"], s["n_train"]) != (target, n):
                     continue
-                key = f"{s['start']}, lr {s['lr']:g}"
-                colour = styles.setdefault(key, palette[len(styles) % len(palette)])
+                unet = s["start_architecture"] == "UNet"
+                key = f"{'v2 U-Net' if unet else s['start']}, lr {s['lr']:g}"
+                colour = "#b2182b" if unet else joint_colours[lrs.index(s["lr"]) % len(joint_colours)]
                 steps, values, _ = _curve(run_dir)
-                ax.plot(steps, values, color=colour, lw=1.3, label=key if ax is axes[0][0] else None)
+                (line,) = ax.plot(steps, values, color=colour, lw=1.4, ls="--" if unet else "-")
+                handles.setdefault(key, line)
             ax.set_title(f"{target.upper()} target, {n} training cutout{'s' if n > 1 else ''}", fontsize=10)
             ax.set_xlabel("training step")
             ax.grid(alpha=0.3, lw=0.5)
         axes[0][0].set_ylabel("validation voxel AP")
-        fig.legend(fontsize=7, loc="lower center", ncol=4, frameon=False)
+        fig.legend(
+            list(handles.values()), list(handles), fontsize=8, loc="lower center", ncol=4, frameon=False
+        )
         fig.suptitle(
-            "Fine-tuning on cutouts no start model has seen (fold-0 test cutouts); seed 1", fontsize=9
+            "Fine-tuning on cutouts no start model has seen (fold-0 test cutouts); seed 1; v2 U-Net: the "
+            "model of the other dataset (dcv-fafb-v2 on BANC, dcv-banc-v2 on FAFB)",
+            fontsize=9,
         )
         fig.tight_layout(rect=(0, 0.14, 1, 1))
         fig.savefig(docs / f"{args.prefix}_learning_curves.png", dpi=100)

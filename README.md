@@ -668,10 +668,19 @@ When the released models do not transfer to your EM ([when to fine-tune](#own-da
 dcvdetect improves one on a few annotated volumes, with the recipe our models were trained with,
 and writes a model folder that every command accepts.
 
-**Which models.** Fine-tuning uses KMD's U-Net recipe, so it starts from the v2 models
-(`dcv-fafb-v2`, `dcv-banc-v2`) or from scratch: `start="auto"`, `"fafb"` and `"banc"` choose among
-the v2 models. Fine-tuning the default `joint_fafb_banc_v1` is not supported yet; its training
-pieces (deep supervision, nnU-Net's loss) are in `dcvdetect.models.nnunet2d` for when it is.
+**Which models.** Any released model, each with the recipe it was trained with: the default
+`joint_fafb_banc_v1` with nnU-Net's (re-implemented in dcvdetect; nnU-Net is not needed), the
+preprint's v2 models (`dcv-fafb-v2`, `dcv-banc-v2`) with KMD's. `start="fafb"` / `"banc"` mean
+`joint_fafb_banc_v1` with that dataset's settings; name a v2 model to start from it
+(`start="dcv-banc-v2"`). In our benchmark ([which start model](docs/finetuning.md#which-start-model)):
+
+- **EM like FAFB or BANC:** use `joint_fafb_banc_v1` unchanged. Fine-tuning it on 1-2 new fly
+  cutouts never beat it on held-out cutouts, and it already scores above what fine-tuning the v2
+  models reached.
+- **EM unlike ours** (*Hydra*, another organism): both start models went from finding no dense-core
+  vesicle to finding most; the joint model ended a little ahead on held-out object F1 (0.47 against
+  0.40 and 0.37) and on the DV vesicles people labelled (though it found fewer of the rarer DVH), the v2 models a little ahead on validation voxel AP, and
+  they train about 5x faster.
 
 ```python
 import dcvdetect
@@ -713,10 +722,11 @@ WebKnossos skeleton (`.nml`).
    for validation (`val_fraction` 0.2).
 2. `start="auto"` (default) picks the released model that scores best on your data, unchanged;
    `"fafb"`, `"banc"`, a model folder or `None` (from scratch) choose directly.
-3. Training runs with KMD's recipe (vendored and hash-checked) for 2,000 steps at learning rate
-   1e-4, validating every 200 steps and stopping early after 6 validations without a better score.
-   The best checkpoint is kept, the start model included, so a fine-tune cannot end worse on
-   validation than it started.
+3. Training runs with the start model's recipe: nnU-Net's for `joint_fafb_banc_v1` (1,000 steps at
+   learning rate 1e-3, validating every 100 steps), KMD's (vendored and hash-checked) for the v2
+   models (2,000 steps at 1e-4, validating every 200); both stop early after 6 validations without
+   a better score. The best checkpoint is kept, the start model included, so a fine-tune cannot end
+   worse on validation than it started.
 4. The threshold (`threshold=`) is re-tuned for the best object F1 (`"retune"`, default), kept
    (`"keep"`), set where the predicted DCV size matches the painted one (`"size"`), or set to a
    number. Use `"size"` or `"keep"` if you measure DCV sizes, `"retune"` if you count DCVs.
@@ -734,13 +744,14 @@ use it.
 | example | start model | before | after |
 |---|---|---|---|
 | FAFB model adapted to BANC EM, one painted cutout, 8 minutes on a laptop CPU (`finetune_fafb_to_banc.py`) | `dcv-fafb-v2` | voxel AP 0.41 on a held-out BANC cutout | voxel AP 0.81 (the released BANC model: 0.84) |
-| *Hydra vulgaris* EM of VesiclePy, half a volume, 150 s of training on one GPU (`finetune_hydra.py`) | FAFB model | 0 of 77 DV and 0 of 46 DVH vesicles found in the test half | 71 of 77 DV and 37 of 46 DVH, but also 56 of 102 clear vesicles, at the re-tuned threshold 0.55 |
+| *Hydra vulgaris* EM of VesiclePy, half a volume, 150 s of training on one GPU (`finetune_hydra.py`) | `dcv-fafb-v2` | 0 of 77 DV and 0 of 46 DVH vesicles found in the test half | 71 of 77 DV and 37 of 46 DVH, but also 56 of 102 clear vesicles, at the re-tuned threshold 0.55 (object F1 0.40) |
+| the same, 206 s of training | `joint_fafb_banc_v1` (its fold-0 model) | 0 of 77 DV and 0 of 46 DVH | 67 of 77 DV and 35 of 46 DVH, and 51 of 102 clear vesicles, at 0.85 (object F1 0.47) |
 
 **More** in [docs/finetuning.md](docs/finetuning.md): the two kinds of annotation and how clicks
 become targets, input formats and checks, annotating in WebKnossos, each step in full, replaying
 our ground truth (`--replay`), the recipe, every option with its default, how the defaults were
-chosen (the learning-curve sweep in [`docs/benchmarks/`](docs/benchmarks/)), time and memory, and
-a comparison with retraining VesiclePy.
+chosen (the learning-curve sweeps in [`docs/benchmarks/`](docs/benchmarks/)), the nnU-Net
+recipe, which start model to use, time and memory, and a comparison with retraining VesiclePy.
 
 ## Related resources
 

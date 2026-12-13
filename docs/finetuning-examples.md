@@ -6,7 +6,7 @@ the [README](../README.md#fine-tuning-on-your-own-data); every input, step and o
 
 ## The FAFB model adapted to BANC EM with one painted cutout
 
-BANC EM looks different from FAFB EM, so the FAFB model is a fair stand-in for "a model that does
+BANC EM looks different from FAFB EM, so the v2 FAFB model (`dcv-fafb-v2`) is a fair stand-in for "a model that does
 not quite fit your data". We fine-tuned it on ONE painted BANC soma cutout (`bancdcvsoma000`) and
 validated on another (`bancdcvsoma040`), on a laptop CPU, for 300 steps (batch 4) with a
 validation every 50. Both cutouts are held out from the released BANC model, whose own score on
@@ -48,12 +48,28 @@ This is one cutout of training data and a few minutes of CPU, at `lr=1e-3` (the 
 defaults (2,000 steps, learning rate 1e-4, early stopping); see
 [How the defaults were chosen](finetuning.md#how-the-defaults-were-chosen).
 
+**On a GPU, with today's defaults, and from the joint model** (`tools/finetune_benchmark.py
+--scenario example`; NVIDIA L40S; `docs/benchmarks/finetune_nnunet_runs.csv`). Object scores are on
+`bancdcvsoma040`, at each model's saved threshold:
+
+| start model | settings | validation voxel AP before → after (best step) | object F1 before → after | training | whole call |
+|---|---|---|---|---|---|
+| `dcv-fafb-v2` | U-Net defaults: lr 1e-4, 2,000 steps, batch 16 | 0.41 → 0.81 (2,000) | 0.51 (0.8) → 0.83 (0.3) | 73 s | 210 s |
+| `joint_fafb_banc_v1-cvf0` | lr 1e-4, 1,000 steps, batch 12 | 0.88 → 0.89 (800) | 0.94 (0.6) → 0.92 (0.6) | 176 s | 320 s |
+
+**The joint row is not a transfer test:** `joint_fafb_banc_v1-cvf0` was trained on
+`bancdcvsoma040` (and the released `joint_fafb_banc_v1` on both cutouts). It shows that the
+nnU-Net path runs end to end; unchanged, the joint model already beats what the FAFB v2 model
+reaches by fine-tuning, and one more cutout did not raise its object F1. For fine-tuning the joint
+model on fly EM it has not seen, see [nnU-Net models: how the defaults were chosen](finetuning.md#nnu-net-models-how-the-defaults-were-chosen).
+`python examples/finetune_fafb_to_banc.py --start joint_fafb_banc_v1-cvf0 --gpu-defaults` reruns it.
+
 ## Fine-tuning on Hydra (VesiclePy data)
 
 Our models were trained on chemically fixed fly brain. On another lab's EM they can fail
 outright: on VesiclePy's labelled *Hydra vulgaris* volume (Adhinarta et al., *PLoS Comput Biol*,
 [doi:10.1371/journal.pcbi.1013499](https://doi.org/10.1371/journal.pcbi.1013499); high-pressure
-frozen, serial-section SEM at 30 x 8 x 8 nm) the FAFB model finds 0 and the BANC model 6 of the
+frozen, serial-section SEM at 30 x 8 x 8 nm) the v2 FAFB model finds 0 and the v2 BANC model 6 of the
 614 labelled large vesicles (as `dcvdetect.evaluate` separates them) at threshold 0.8. `examples/finetune_hydra.py` fine-tunes one on half
 of that volume and tests it on the other half and on VesiclePy's human-labelled patches. It
 downloads about 101 MB of VesiclePy's sample data from GitHub at commit `d5d65fa` (MIT licence,
@@ -62,7 +78,8 @@ dcvdetect's cache folder.
 
 ```bash
 python examples/finetune_hydra.py --start auto --out-dir hydra_ft --vesiclepy   # a GPU: under 10 minutes
-python examples/finetune_hydra.py --start fafb --out-dir hydra_ft_fafb
+python examples/finetune_hydra.py --start dcv-fafb-v2 --out-dir hydra_ft_fafb
+python examples/finetune_hydra.py --start joint_fafb_banc_v1 --lr 1e-3 --out-dir hydra_ft_joint
 python examples/finetune_hydra.py --zero-shot-only --out-dir hydra_zero_shot     # no training
 ```
 
@@ -126,6 +143,31 @@ rows are not a held-out comparison (see the caveats).
 **Time.** Training took 150 s for 2,000 steps at batch 16 (13.4 steps/s) on one Quadro RTX 6000
 for each run, and the whole `finetune` call (start-model choice, targets, validations, the
 threshold sweep and the before / after report) 252 s, with 11 validations including step 0. Each is one run.
+
+**From the joint model** (`joint_fafb_banc_v1-cvf0`, the fold-0 model of `joint_fafb_banc_v1`,
+which has not seen Hydra any more than the v2 models; 2026-12-13, NVIDIA L40S, up to 2,000 steps,
+validation every 100, batch 12; `docs/benchmarks/finetune_nnunet_hydra.csv`). Unchanged it finds no
+dense-core vesicle either (0 of 77 DV and 0 of 46 DVH at 0.6 and at 0.8). Fine-tuned:
+
+| model | threshold | voxel P | voxel R | object P | object R | object F1 | 7-13 CV called | 7-13 DV called | 7-13 DVH called | SHL55 CV called | SHL55 DV called | SHL55 DVH called |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| fine-tuned from joint, lr 1e-3 (best step 600, stopped at 1,200) | 0.85 (re-tuned) | 0.51 | 0.58 | 0.33 | 0.82 | 0.47 | 51/102 | 67/77 | 35/46 | 28% | 89% | 29% |
+| fine-tuned from joint, lr 1e-3 | 0.80 | 0.50 | 0.59 | 0.32 | 0.83 | 0.46 | 52/102 | 69/77 | 36/46 | 29% | 90% | 29% |
+| fine-tuned from joint, lr 1e-4 (best step 1,700) | 0.40 (re-tuned) | 0.41 | 0.56 | 0.26 | 0.83 | 0.39 | 51/102 | 71/77 | 31/46 | 21% | 68% | 9% |
+
+At the same learning rate (1e-3), the joint fine-tune's held-out object F1 (0.47) is a little above
+those of the v2 fine-tunes above (FAFB 0.40, BANC 0.37 at their re-tuned 0.55), and equal at 0.8
+(0.46 against 0.46 and 0.43); the v2 fine-tunes reached a higher validation voxel AP (0.60 and 0.55
+against 0.42). Like them, it calls many clear vesicles in 7-13. On the human-labelled SHL55 patches,
+the only labels made by people, it does better than the v2 fine-tunes: it calls 89% of DV patches
+and 28% of CV patches (v2 from FAFB 68% and 33%, from BANC 61% and 45%, at 0.55; VesiclePy's own
+classifier, not held out, 92% and 32%), but only 29% of the 34 DVH patches (v2 47% and 53%). Training took 206 s (1,200 steps, 0.17 s a
+step) and the whole call 281 s. At lr 1e-4 it learned more slowly (validation AP 0.29 at step
+1,700; object F1 0.39). The v2 models at their current default (lr 1e-4, rather than the 1e-3 of
+the runs above) also learned slowly here: validation AP 0.33 (FAFB) and 0.20 (BANC) at step 2,000.
+For EM unlike ours, use lr 1e-3 with either start model.
+
+![Hydra 7-13 test half, section 28: the joint model before and after fine-tuning (lr 1e-3)](finetune_hydra_overlay_joint.png)
 
 **Caveats.**
 - The DV / DVH / CV labels used for training and for the 7-13 test come from VesiclePy's

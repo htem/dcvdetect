@@ -5,15 +5,21 @@ The [README](../README.md#fine-tuning-on-your-own-data) shows how to run `dcvdet
 option, and reports how the defaults were chosen. Two worked examples with their output are in
 [finetuning-examples.md](finetuning-examples.md).
 
-Fine-tuning trains KMD's U-Net, so it starts from the preprint's v2 models (`dcv-fafb-v2`,
-`dcv-banc-v2`) or from scratch; "the released models" below means these two. The default detector
-since dcvdetect 2.0, `joint_fafb_banc_v1` (an nnU-Net), cannot be fine-tuned yet.
+Fine-tuning starts from any released model and trains it with the recipe it was trained with:
+the default detector `joint_fafb_banc_v1` (an nnU-Net) with nnU-Net's recipe, the preprint's v2
+models (`dcv-fafb-v2`, `dcv-banc-v2`, U-Nets) with KMD's, and a U-Net from scratch with KMD's.
+Sections below that name KMD's code describe the U-Net path; [the nnU-Net recipe](#the-nnu-net-recipe)
+and [how its defaults were chosen](#nnu-net-models-how-the-defaults-were-chosen) cover the nnU-Net,
+and [Which start model](#which-start-model) compares them. On EM like FAFB or BANC, fine-tuning
+did not improve `joint_fafb_banc_v1`: use it unchanged.
 
 **Contents:** [Two kinds of annotation](#two-kinds-of-annotation) · [Inputs](#inputs) ·
 [Annotating in WebKnossos](#annotating-in-webknossos) · [What happens](#what-happens) ·
 [Replaying our ground truth](#replaying-our-ground-truth) · [The recipe](#the-recipe) ·
-[Options](#options) · [How the defaults were chosen](#how-the-defaults-were-chosen) ·
-[What you get](#what-you-get) · [Compared with retraining VesiclePy](#compared-with-retraining-vesiclepy)
+[The nnU-Net recipe](#the-nnu-net-recipe) · [Options](#options) ·
+[How the defaults were chosen](#how-the-defaults-were-chosen) ·
+[nnU-Net models: how the defaults were chosen](#nnu-net-models-how-the-defaults-were-chosen) ·
+[Which start model](#which-start-model) · [What you get](#what-you-get) · [Compared with retraining VesiclePy](#compared-with-retraining-vesiclepy)
 
 ## Two kinds of annotation
 
@@ -107,10 +113,14 @@ voxel (0, 0, 0).
 2. The start model. `start="auto"` scores each released model, unchanged, on your training
    volumes (voxel AP for painted volumes, best object F1 for clicked ones), takes the best, and
    prints the scores and why; ties within 0.01 go to the model whose section thickness is closer
-   to yours. `"fafb"`, `"banc"`, a model folder or `None` (from scratch) choose directly.
+   to yours. `"fafb"` and `"banc"` (the newest model for that dataset, `joint_fafb_banc_v1`, with
+   that dataset's threshold and grid), a registry name (`"dcv-banc-v2"`), a model folder or `None`
+   (a U-Net from scratch) choose directly; `start_weights=` gives a local weights file for a named
+   model, and `dataset=` picks the settings of a model that serves both datasets (default BANC).
 3. Targets: painted DCVs narrower than 50 nm become background (the ground truth's floor, as in
    KMD's training data); clicks become targets as above.
-4. Training, with KMD's recipe: the loss, the AP and the constants below are KMD's own code,
+4. Training, with the start model's recipe. For a U-Net, KMD's recipe (for an nnU-Net,
+   [nnU-Net's](#the-nnu-net-recipe)): the loss, the AP and the constants below are KMD's own code,
    vendored from `train/train_v2.py` and `train/utils_v2.py` into `dcvdetect._upstream.training`
    and hash-checked (a change to KMD's recipe shows as drift). Every validation scores the model
    with the deployed tiled inference, and the best checkpoint is kept, **the start model itself
@@ -152,6 +162,8 @@ are recorded in `dcvdetect_model.json` and `report.json`.
 
 ## The recipe
 
+For the U-Net models (v2) and training from scratch; the nnU-Net's is [below](#the-nnu-net-recipe).
+
 | setting | value | from KMD's code (htem/dcv-segmentation, commit in `_upstream/manifest.json`) |
 |---|---|---|
 | network | the start model's U-Net (3 sections in, 1 out, depth 4, 16 features) | `train/train_v2.py:532-533` |
@@ -163,6 +175,29 @@ are recorded in `dcvdetect_model.json` and `report.json`.
 | checkpoint | best validation voxel AP over the annotated region minus a 64 px border | `train_v2.py:146, 171-173, 393, 583-625`; `utils_v2.py:131-154` |
 | positive-biased crops | off | `train_v2.py:129` |
 
+## The nnU-Net recipe
+
+An nnU-Net start model (`joint_fafb_banc_v1`, or its fold-0 model `joint_fafb_banc_v1-cvf0`) is
+trained with nnU-Net v2.5.1's own recipe, the one it was trained with (trainer
+`nnUNetTrainer_250epochs`). dcvdetect re-implements it in `dcvdetect.models.nnunet2d_train` with
+torch and numpy; nnU-Net and batchgeneratorsv2 are not needed.
+
+| setting | value | from nnU-Net v2.5.1 |
+|---|---|---|
+| network | the start model's PlainConvUNet (8 stages, 46 M parameters), deep supervision on while training | the exported plans |
+| input | one case per annotated section: the section and its neighbours as 3 channels, cropped to non-zero and z-scored per channel over the case, exactly as for prediction (`nnunet2d.preprocess_case`) | `crop_to_nonzero`, `ZScoreNormalization` |
+| labels | DCV 1, background 0, and the ignore label 2 wherever the annotation has no weight (outside the region; the rings around clicked DCVs) | label 2 outside `cell_seg`, as the training cases were exported |
+| patches | 512 px (the plans' patch), cut from a 602 px window centred on a random annotated pixel; the last third of each batch centred on a DCV pixel | `get_bbox`, `nnUNetDataLoader2D`, `oversample_foreground_percent` 0.33 |
+| augmentation | rotation ±180° (p 0.2) and scaling 0.7-1.4 (p 0.2), Gaussian noise (p 0.1), blur (p 0.2), brightness (p 0.15), contrast (p 0.15), simulated low resolution (p 0.25), inverted gamma (p 0.1), gamma (p 0.3), mirroring of each axis (p 0.5); no elastic deformation | `nnUNetTrainer.get_training_transforms` |
+| loss | soft Dice (batch Dice, no background) + cross-entropy, both ignoring label 2, over the deep-supervision outputs weighted 1, 1/2, 1/4 ... (the coarsest 0) | `DC_and_CE_loss`, `DeepSupervisionWrapper` |
+| optimiser | SGD, Nesterov momentum 0.99, weight decay 3e-5, learning rate decayed as (1 - step / steps)^0.9 (per step here, per epoch in nnU-Net), gradient-norm clip 12, mixed precision on CUDA | `configure_optimizers`, `PolyLRScheduler`, `train_step` |
+| batch | 12 on a GPU (the plans'), 2 on a CPU | plans `batch_size` |
+| checkpoint | best validation voxel AP, as for the U-Net, the start model included; checkpoints are validated with nnU-Net's sliding window without mirroring and in fp16 on CUDA (`val_tta=True` mirrors), the report and the saved model use the deployed prediction (mirroring, fp32) | dcvdetect |
+
+Everything else is the same as for the U-Net: the inputs and their checks, painted DCVs and clicks,
+the 50 nm floor, replay, the threshold rules, the report and the model folder.
+`freeze_encoder=True` (`--freeze-encoder`) trains the decoder only, for either architecture.
+
 ## Options
 
 Fine-tuning options (generated from `dcvdetect.parameters.FINETUNE_PARAMETERS`):
@@ -170,13 +205,13 @@ Fine-tuning options (generated from `dcvdetect.parameters.FINETUNE_PARAMETERS`):
 <!-- finetune-parameters:start -->
 | Python / CLI | default | unit | what it changes | when to change it | default from |
 |---|---|---|---|---|---|
-| `iterations` / `--iterations` | U-Net 2000, nnU-Net 1000 (fine-tune); 24000 (from scratch) | gradient steps | Training length (the learning-rate schedule runs over it); the best checkpoint is kept. | Validation still rising at the end (more). | from scratch: dcv-segmentation train/train_v2.py:161 MAX_STEPS; fine-tune: measured, docs/benchmarks/finetune_sweep.csv (U-Net), finetune_nnunet_runs.csv (nnU-Net) |
+| `iterations` / `--iterations` | U-Net 2000, nnU-Net 1000 (fine-tune); 24000 (from scratch) | gradient steps | Training length (the learning-rate schedule runs over it); the best checkpoint is kept. | Validation still rising at the end (more). | from scratch: dcv-segmentation train/train_v2.py:161 MAX_STEPS; fine-tune: measured, docs/benchmarks/finetune_sweep.csv (U-Net), finetune_nnunet_hydra.csv (nnU-Net: best Hydra checkpoint at step 600) |
 | `val_every` / `--val-every` | U-Net 200, nnU-Net 100 (fine-tune); 1200 (from scratch) | steps | Steps between validations (checkpoint choice, early stopping). | Validation is slow on CPU (raise it) or the run is short (lower it). | from scratch: dcv-segmentation train/train_v2.py:179 VAL_EVERY_STEPS; fine-tune: 10 validations in the default length |
 | `early_stopping` / `--early-stopping` | 6 | validations | Stop after this many validations without a better score; 0 never stops early. | Noisy validation (raise it). | measured: never stopped a sweep run short of its best by more than 0.005 AP (docs/benchmarks/finetune_sweep.csv) |
 | `threshold` / `--threshold` | retune | retune / keep / size / 0-1 | The new model's threshold. retune: best object F1 on the validation volumes (may fall well below 0.8, which makes DCVs larger); keep: the start model's; size: median predicted DCV diameter closest to the painted one (needs painted validation); a number sets it. | You measure DCV sizes (size or keep), or you count DCVs (retune). | retune: dcvdetect (suggest_threshold); size: KMD's rule for the released 0.8, dcv-segmentation eval/scripts/evaluate_model.py:811-818, eval/README.md:35-36 |
 | `replay` / `--replay` | off | fafb / banc / cutout names | Mix our painted soma cutouts into training (fafb / banc: 8 cutouts of that dataset; or comma-separated names). From GCS (dcvdetect[gcs] and credentials); never validated on. | The fine-tuned model must keep working on our data too, or your annotation is very small. | dcvdetect |
 | `replay_fraction` / `--replay-fraction` | 0.25 | share of each batch | With replay: the share of training crops drawn from our cutouts. | Your data drifts too far from ours (raise) or barely improves (lower). | dcvdetect |
-| `lr` / `--lr` | U-Net 1e-4, nnU-Net 1e-3 (fine-tune); 1e-3 (from scratch) | learning rate | Learning rate at the start of the schedule. U-Net: AdamW, cosine to 1e-5; nnU-Net: SGD with Nesterov momentum 0.99, poly decay to 0 (nnU-Net's recipe). | The validation score falls from step 0 (lower it) or barely moves (raise it). | from scratch: dcv-segmentation train/train_v2.py:151 LR; fine-tune: measured (U-Net: 1e-3 collapsed on 1-2 cutouts; nnU-Net: docs/benchmarks/finetune_nnunet_runs.csv) |
+| `lr` / `--lr` | U-Net 1e-4, nnU-Net 1e-3 (fine-tune); 1e-3 (from scratch) | learning rate | Learning rate at the start of the schedule. U-Net: AdamW, cosine to 1e-5; nnU-Net: SGD with Nesterov momentum 0.99, poly decay to 0 (nnU-Net's recipe). | The validation score falls from step 0 (lower it) or barely moves (raise it). | from scratch: dcv-segmentation train/train_v2.py:151 LR; fine-tune: measured (U-Net: 1e-3 collapsed on 1-2 cutouts; nnU-Net: 1e-3 adapted best on Hydra, 1e-2 collapsed; docs/benchmarks/finetune_nnunet_*.csv) |
 | `batch_size` / `--batch-size` | U-Net 16, nnU-Net 12 (GPU); U-Net 4, nnU-Net 2 (CPU) | crops per step | Crops per gradient step. Memory and speed; small batches are noisier. | Out of GPU memory (lower). | GPU: dcv-segmentation train/train_v2.py:148 BATCH_SIZE (U-Net), nnU-Net plans batch_size (nnU-Net); CPU: dcvdetect |
 | `seed` / `--seed` | 42 |  | Random seed for the split, crops and augmentation. | To check a result is not luck (try several). | dcv-segmentation train/train_v2.py:204 SEED |
 | `val_fraction` / `--val-fraction` | 0.2 | share of volumes | Whole volumes held out for validation when none are given (at least one). | Few volumes: give the validation volumes yourself. | dcvdetect |
@@ -198,6 +233,7 @@ clicks (they have no voxel truth); the cosine schedule stepped per step rather t
 
 ## How the defaults were chosen
 
+For the U-Net (v2) models; for the nnU-Net see [below](#nnu-net-models-how-the-defaults-were-chosen).
 A learning-curve sweep on one cluster GPU (Quadro RTX 6000; `tools/finetune_sweep.py`; tables and
 figure in [`docs/benchmarks/`](benchmarks/)). Two scenarios in which the start model has never
 seen the target EM: the released FAFB model fine-tuned on painted BANC soma cutouts, and the BANC
@@ -244,6 +280,92 @@ BANC cutouts took about 5 s. A default fine-tune trained in 2-3.5 minutes (valid
 the before / after report at the end (an 18-threshold sweep with instancing, on the CPU) then took
 about 13 minutes for four BANC cutouts and 3 for four FAFB ones. On a CPU the default batch is 4
 (about 300 steps in 8 minutes on a 10-core laptop, in the [FAFB to BANC example](finetuning-examples.md#the-fafb-model-adapted-to-banc-em-with-one-painted-cutout)).
+
+## nnU-Net models: how the defaults were chosen
+
+A benchmark on one cluster GPU (NVIDIA L40S; `tools/finetune_benchmark.py`; tables and figure in
+[`docs/benchmarks/`](benchmarks/): `finetune_nnunet_runs.csv`, `finetune_nnunet_hydra.csv`,
+`finetune_nnunet_learning_curves.png`). The released `joint_fafb_banc_v1` was trained on every
+annotated FAFB and BANC cutout, so the benchmark starts from its cross-validation fold-0 model,
+`joint_fafb_banc_v1-cvf0`, trained with the same recipe without the fold-0 test cutouts. Every
+number below is for that model; the released model's own fine-tuning has not been measured.
+
+**Fly data no start model has seen.** The fold-0 test cutouts (6 BANC, 5 FAFB) are the only
+painted cutouts `joint_fafb_banc_v1-cvf0` never saw, and the v2 model of the other dataset never saw
+them either. Half are fixed for validation (3 BANC, 2 FAFB), and 1 or 2 of the rest train (seed 1).
+Each run went 1,500 steps, validated every 100 and never stopped early.
+
+| target | start model | lr | validation voxel AP at step 0 | best | at step 1,500 |
+|---|---|---|---|---|---|
+| BANC, 1 cutout | `joint_fafb_banc_v1-cvf0` | 1e-4 / 1e-3 / 1e-2 | 0.81 | 0.81 (step 0) | 0.68 / 0.51 / 0.33 |
+| BANC, 2 cutouts | `joint_fafb_banc_v1-cvf0` | 1e-4 / 1e-3 / 1e-2 | 0.81 | 0.81 (step 0) | 0.70 / 0.54 / 0.33 |
+| BANC, 1 cutout | `dcv-fafb-v2` | 1e-4 | 0.20 | 0.73 (step 100) | 0.68 |
+| BANC, 2 cutouts | `dcv-fafb-v2` | 1e-4 | 0.20 | 0.70 (step 100) | 0.67 |
+| FAFB, 1 cutout | `joint_fafb_banc_v1-cvf0` | 1e-4 / 1e-3 / 1e-2 | 0.91 | 0.91 (step 0) | 0.86 / 0.63 / 0.05 |
+| FAFB, 2 cutouts | `joint_fafb_banc_v1-cvf0` | 1e-4 / 1e-3 / 1e-2 | 0.91 | 0.91 (step 0) | 0.79 / 0.17 / 0.05 |
+| FAFB, 1 cutout | `dcv-banc-v2` | 1e-4 | 0.25 | 0.25 (step 0) | 0.12 |
+| FAFB, 2 cutouts | `dcv-banc-v2` | 1e-4 | 0.25 | 0.25 (step 0) | 0.17 |
+
+![learning curves of the nnU-Net and v2 fine-tunes](benchmarks/finetune_nnunet_learning_curves.png)
+
+On fly EM the joint model starts far above anything fine-tuning reached from v2, and no fine-tune
+of it beat its start on validation, at any learning rate; the higher the rate, the further it fell.
+Checkpoint selection therefore kept the start model's weights in all 12 runs (and warned). The
+training cutouts are DCV-poor somata (the two FAFB ones hold 246 and 116 painted DCV voxels), so
+1-2 of them pull the model towards "no DCV"; the FAFB v2 fine-tunes failed on them in the same way.
+**On EM like FAFB or BANC, use `joint_fafb_banc_v1` as it is.** A recipe check on plenty of data
+(the 34 BANC fold-0 training cutouts, which `joint_fafb_banc_v1-cvf0` was trained on, so not a
+transfer test; lr 1e-4, 1,000 steps) held validation AP level (0.72 at step 0, 0.73 at its best)
+and moved held-out test object F1 from 0.862 to 0.864: the recipe does not damage the model when the
+data are plentiful.
+
+**EM unlike ours: Hydra.** On VesiclePy's *Hydra* volume (the [Hydra example](finetuning-examples.md#fine-tuning-on-hydra-vesiclepy-data);
+DV + DVH vesicles as positives, the test half scored) the joint model, like the v2 models, finds no
+dense-core vesicle before fine-tuning. Fine-tuned for up to 2,000 steps (validation every 100,
+patience 6):
+
+| start model | lr | validation voxel AP: start → best (step) | test object P / R / F1 at the saved threshold | at 0.8 | training time | whole call |
+|---|---|---|---|---|---|---|
+| `joint_fafb_banc_v1-cvf0` | 1e-3 | 0.04 → 0.42 (600; stopped at 1,200) | 0.33 / 0.82 / 0.47 (0.85) | 0.32 / 0.83 / 0.46 | 206 s | 281 s |
+| `joint_fafb_banc_v1-cvf0` | 1e-4 | 0.04 → 0.29 (1,700) | 0.26 / 0.83 / 0.39 (0.40) | 0.28 / 0.78 / 0.41 | 344 s | 420 s |
+| `dcv-fafb-v2` | 1e-3 | 0.04 → 0.60 (1,200) | 0.26 / 0.89 / 0.40 (0.55) | 0.44 / 0.48 / 0.46 | 150 s | 252 s |
+| `dcv-banc-v2` | 1e-3 | 0.06 → 0.55 (1,800) | 0.24 / 0.90 / 0.37 (0.55) | 0.41 / 0.45 / 0.43 | 150 s | 252 s |
+| `dcv-fafb-v2` | 1e-4 | 0.04 → 0.33 (2,000) | 0.15 / 0.58 / 0.23 (0.50) | 0.39 / 0.18 / 0.25 | 70 s | 139 s |
+| `dcv-banc-v2` | 1e-4 | 0.06 → 0.20 (2,000) | 0.43 / 1.00 / 0.60 (0.10)* | 0.46 / 0.15 / 0.23 | 70 s | 142 s |
+
+The v2 rows at lr 1e-3 are the runs of [the Hydra example](finetuning-examples.md#fine-tuning-on-hydra-vesiclepy-data)
+(a Quadro RTX 6000, an earlier dcvdetect); the others ran on an L40S. *At 0.10 the model fine-tuned from
+`dcv-banc-v2` calls every large vesicle, clear ones included (102 of 102), which object scoring
+counts as high recall: it is not a useful detector. On Hydra the two start models end close: at
+the same learning rate (1e-3) the joint fine-tune has the best held-out object F1 (0.47 against
+0.40 and 0.37) and the same F1 at 0.8, while the v2 fine-tunes reach a higher validation voxel AP
+(0.55-0.60 against 0.42). All of them also call half or more of the clear vesicles at their saved threshold (51, 56 and 67 of 102). On the human-labelled
+SHL55 patches, the only labels made by people, the joint fine-tune calls 89% of DV and 28% of CV
+patches, the v2 fine-tunes 68% and 33% (FAFB) and 61% and 45% (BANC). One run each, one volume
+split in two: differences of a few points are within what a second seed could change.
+
+**Defaults** for an nnU-Net start model: **learning rate 1e-3**, **1,000 steps**, a validation
+**every 100 steps**, early stopping after **6** validations without improvement, batch 12 (GPU). The
+learning rate is the one that adapted best where adaptation was needed (Hydra: best validation AP
+0.42 at 1e-3, 0.29 at 1e-4, at step 600 against 1,700); nnU-Net's own 1e-2 wrecked the model on
+fly data within 100 steps. On data close to FAFB or BANC every rate lowered validation AP, and the
+step-0 checkpoint protects you only when there are validation volumes; there, either use the model
+unchanged or pass `lr=1e-4`, which fell least. The Hydra fine-tune at 1e-3 peaked at step 600 of a
+2,000-step schedule; the default schedule of 1,000 steps decays sooner, and was not run on its own.
+
+## Which start model
+
+| your EM | start model | why (benchmark above) |
+|---|---|---|
+| FAFB- or BANC-like (chemically fixed fly CNS, 40-45 nm sections) | `joint_fafb_banc_v1`, unchanged; fine-tuning did not improve it on 1-2 new cutouts | joint zero-shot validation voxel AP 0.81 (BANC) and 0.91 (FAFB) on unseen cutouts; the best the v2 model of the other dataset reached by fine-tuning was 0.70-0.73 (BANC) and 0.25 (FAFB, no gain) |
+| unlike ours (another organism or preparation) | `joint_fafb_banc_v1` (`start="banc"`, the default lr 1e-3); a v2 model (`start="dcv-fafb-v2"`, `lr=1e-3`) is close behind and trains faster | Hydra test object F1 0.47 (joint) against 0.40 / 0.37 (v2), SHL55 DV patches called 89% against 68% / 61%; but v2 reached a higher validation voxel AP (0.60 / 0.55 against 0.42) and trains about 5x faster per step |
+
+`start="auto"` scores every released model on your training volumes before choosing, which settles
+the choice for your data. Training a step of the nnU-Net (12 patches of 512 px) took 0.17 s on an
+L40S, against 0.03 s for a U-Net step (16 crops of 320 px); the nnU-Net used 5.7 GB of GPU memory,
+the U-Net 1.5-1.7 GB. Validation of the nnU-Net is slower too: a 1,500-step BANC run with 15 validations of three
+1,500 x 1,500 px cutouts trained for 290 s and took 520 s in all, the before / after report
+included (the U-Net: 87 s and 294 s).
 
 ## What you get
 

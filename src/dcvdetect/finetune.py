@@ -102,12 +102,15 @@ THRESHOLD_RULES = ("retune", "keep", "size")
 REPLAY_FRACTION = 0.25  # share of each batch drawn from our cutouts when replay is on
 REPLAY_DEFAULT_N = 8  # cutouts replayed when replay names a dataset ("fafb" / "banc")
 
-# Fine-tuning defaults for the nnU-Net models (joint_fafb_banc_v1), measured by the benchmark in
-# docs/benchmarks/finetune_nnunet_*.csv (tools/finetune_sweep.py; docs/finetuning.md, "nnU-Net
-# models: how the defaults were chosen"). nnU-Net itself trains from scratch at lr 1e-2 for
-# 250 epochs of 250 steps; each is a parameter.
-NNUNET_FINETUNE_ITERATIONS = 1000
-NNUNET_FINETUNE_VAL_EVERY = 100
+# Fine-tuning defaults for the nnU-Net models (joint_fafb_banc_v1), measured with
+# tools/finetune_benchmark.py (docs/benchmarks/finetune_nnunet_runs.csv and
+# finetune_nnunet_hydra.csv; docs/finetuning.md, "nnU-Net models: how the defaults were
+# chosen"). lr 1e-3 adapted best where adaptation was needed (Hydra: best validation AP 0.42 at
+# step 600, against 0.29 at 1e-4); nnU-Net's own 1e-2 wrecked the model on fly data within 100
+# steps. On EM like FAFB / BANC no rate beat the unchanged model (checkpoint selection keeps it).
+# nnU-Net itself trains from scratch at lr 1e-2 for 250 epochs of 250 steps; each is a parameter.
+NNUNET_FINETUNE_ITERATIONS = 1000  # the Hydra fine-tune peaked at step 600
+NNUNET_FINETUNE_VAL_EVERY = 100  # 10 validations within the default length
 NNUNET_FINETUNE_LR = 1e-3
 NNUNET_GPU_BATCH_SIZE = 12  # the plans' batch size of joint_fafb_banc_v1 (512 px patches)
 NNUNET_CPU_BATCH_SIZE = 2
@@ -1129,7 +1132,8 @@ def _recipe_record(settings, metric, nnunet):
                 nnunet2d_train.RECIPE_SOURCES,
                 **{
                     "fine-tune iterations / validation interval / lr": "dcvdetect, measured: "
-                    "docs/benchmarks/finetune_nnunet_sweep.csv (tools/finetune_sweep.py)",
+                    "docs/benchmarks/finetune_nnunet_runs.csv, finetune_nnunet_hydra.csv "
+                    "(tools/finetune_benchmark.py)",
                     "checkpoint selection / threshold / replay / point labels": "dcvdetect, as for the U-Net",
                 },
             ),

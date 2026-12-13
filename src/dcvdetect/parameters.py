@@ -225,7 +225,7 @@ FINETUNE_PARAMETERS = [
         "Validation still rising at the end (more).",
         int,
         source=f"from scratch: {KMD}:161 MAX_STEPS; fine-tune: measured, docs/benchmarks/finetune_sweep.csv "
-        "(U-Net), finetune_nnunet_runs.csv (nnU-Net)",
+        "(U-Net), finetune_nnunet_hydra.csv (nnU-Net: best Hydra checkpoint at step 600)",
     ),
     Parameter(
         "val_every",
@@ -292,7 +292,7 @@ FINETUNE_PARAMETERS = [
         "The validation score falls from step 0 (lower it) or barely moves (raise it).",
         float,
         source=f"from scratch: {KMD}:151 LR; fine-tune: measured (U-Net: 1e-3 collapsed on 1-2 cutouts; "
-        "nnU-Net: docs/benchmarks/finetune_nnunet_runs.csv)",
+        "nnU-Net: 1e-3 adapted best on Hydra, 1e-2 collapsed; docs/benchmarks/finetune_nnunet_*.csv)",
     ),
     Parameter(
         "batch_size",
