@@ -69,11 +69,13 @@ and BANC ground truth together, replaces the per-dataset v2 U-Nets as the model 
   unless `start_weights=` is given. A `weights=` path that does not exist is named in the error.
 - `start="auto"` scores a model that serves several datasets once per dataset (each with its own
   threshold and grid), so the joint model competes with its FAFB settings on FAFB-like data too.
-- Triage refuses DCVs of a detector other than the v2 U-Nets (the triage networks were trained and
-  calibrated on their detections), read from the run's provenance or `detector=` /
-  `detector_architecture=`; `--allow-other-detector` / `allow_other_detector=True` runs it anyway
-  with a warning, recorded in `dcvdetect_triage.json`. A model fine-tuned from a v2 U-Net (its role
-  and parent, now recorded in a detection's provenance) runs with a warning. The check comes before
+- Triage takes DCVs of the joint models (`joint_fafb_banc_v1`, `-cvf0`) as well as of the v2
+  models; the triage networks were trained on v2 detections, and on the joint model's the calls have
+  not been separately benchmarked (it also finds paler DCVs, which may score lower `p_np`). A model
+  fine-tuned from either (its role and parent, now recorded in a detection's provenance) runs with a
+  warning. DCVs of any other detector (read from the run's provenance or `detector=` /
+  `detector_architecture=`) are refused unless `--allow-other-detector` / `allow_other_detector=True`,
+  which warns and is recorded in `dcvdetect_triage.json`. The check comes before
   the EM is opened or the triage weights are fetched.
 - `tools/add_registry_entry.py` keeps hand-written registry fields (a threshold rationale the
   exporter only writes as "set to <t> by the exporter") when it replaces an entry.

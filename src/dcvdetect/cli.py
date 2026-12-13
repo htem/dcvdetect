@@ -200,8 +200,8 @@ def parse_args(argv=None):
     p.add_argument(
         "--allow-other-detector",
         action="store_true",
-        help="score DCVs of a detector other than the v2 U-Nets (e.g. the default joint_fafb_banc_v1) "
-        "anyway: the triage models were trained on v2 detections, so the calls are not validated (warns)",
+        help="score DCVs of a detector outside the v2 and joint models (e.g. VesiclePy) anyway: the "
+        "calls are then not validated (warns)",
     )
     p.add_argument("--invert", action="store_true", help="the EM has bright membranes (as for detect)")
     p.add_argument("--out", default=None, help="table to write (default: the run's dcvs table, in place)")

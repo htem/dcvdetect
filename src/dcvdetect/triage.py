@@ -603,12 +603,13 @@ class TriageModel:
         detector, detector_architecture : the model that detected the DCVs: its provenance
             (dcvs.provenance, best: it records architecture, role and parent) or its registry name,
             and optionally its architecture class. The triage networks were trained and calibrated
-            on DCVs found by the v2 U-Nets (dcv-fafb-v2, dcv-banc-v2); a model fine-tuned from one
-            (role and parent in its provenance) runs with a warning; DCVs of any other detector,
-            such as the default joint_fafb_banc_v1, are refused unless allow_other_detector=True.
-            None skips the check, with a warning.
-        allow_other_detector : score DCVs of a detector other than the v2 models anyway (warns;
-            the calls are then not validated)
+            on DCVs found by the v2 U-Nets (dcv-fafb-v2, dcv-banc-v2); the joint models
+            (joint_fafb_banc_v1, -cvf0) are supported too. A model fine-tuned from either (role and
+            parent in its provenance) runs with a warning; DCVs of any other detector (e.g.
+            VesiclePy) are refused unless allow_other_detector=True. None skips the check, with a
+            warning.
+        allow_other_detector : score DCVs of a detector outside the v2 and joint models anyway
+            (warns; the calls are then not validated)
         detector_checked : the caller already ran check_detector (the CLI does, before it loads
             the triage weights), so it is not run (or warned about) again
 
@@ -717,7 +718,13 @@ class TriageModel:
         }
 
 
-TRIAGE_DETECTORS = ("dcv-fafb-v2", "dcv-banc-v2")
+# The detectors triage supports, by family: the model names and their architecture class. The
+# networks were trained on v2 detections; the joint model's are supported without a separate
+# benchmark of the calls (ASB, 2026-12-13).
+TRIAGE_DETECTORS = {
+    "v2": (("dcv-fafb-v2", "dcv-banc-v2"), "UNet"),
+    "joint": (("joint_fafb_banc_v1", "joint_fafb_banc_v1-cvf0"), "nnUNet2D"),
+}
 
 
 def detector_record(detector: Any = None, architecture: str | None = None) -> dict[str, Any]:
@@ -743,63 +750,72 @@ def detector_record(detector: Any = None, architecture: str | None = None) -> di
     return record
 
 
-def is_triage_detector(detector: Any, architecture: str | None = None) -> str | None:
-    """Whether DCVs come from a detector the triage models were trained on.
+def _family(name: str | None, architecture: str | None) -> str | None:
+    for family, (names, family_architecture) in TRIAGE_DETECTORS.items():
+        if name in names and architecture in (None, family_architecture):
+            return family
+    return None
 
-    Returns "v2" for a v2 U-Net (dcv-fafb-v2, dcv-banc-v2), "v2 fine-tune" for a model
-    fine-tuned from one (read from the role and parent its provenance records, whatever its
-    name), and None otherwise.
+
+def is_triage_detector(detector: Any, architecture: str | None = None) -> str | None:
+    """Whether triage supports DCVs of this detector, and how.
+
+    Returns "v2" or "joint" for a released model of that family (dcv-fafb-v2, dcv-banc-v2;
+    joint_fafb_banc_v1 and its fold-0 model), "fine-tune of v2" or "fine-tune of joint" for a
+    model fine-tuned from one (read from the role and parent its provenance records, whatever its
+    name), and None for any other detector.
 
     Example
     -------
     >>> is_triage_detector("dcv-banc-v2"), is_triage_detector("joint_fafb_banc_v1", "nnUNet2D")
-    ('v2', None)
+    ('v2', 'joint')
+    >>> is_triage_detector("vesiclepy") is None
+    True
     """
     record = detector_record(detector, architecture)
-    if record["architecture"] not in (None, "UNet"):
-        return None
     if record["role"] == "fine_tuned":
-        return "v2 fine-tune" if record["parent"] in TRIAGE_DETECTORS else None
-    return "v2" if record["model"] in TRIAGE_DETECTORS else None
+        family = _family(record["parent"], record["architecture"])
+        return f"fine-tune of {family}" if family else None
+    return _family(record["model"], record["architecture"])
 
 
 def check_detector(detector: Any, architecture: str | None, allow_other_detector: bool) -> None:
-    """Refuse (or, with allow_other_detector, loudly accept) DCVs of a detector the triage
-    networks were not trained on; warn for a fine-tune of a v2 model (its outlines moved) and when
-    the detector is not known.
+    """Refuse (or, with allow_other_detector, loudly accept) DCVs of a detector triage does not
+    support; warn for a fine-tune of a supported model (its outlines moved) and when the detector
+    is not known. The v2 and joint models run silently.
 
     detector : a model name, or a detection's provenance dict (dcvs.provenance / dcvdetect.json)
     """
     record = detector_record(detector, architecture)
-    trained_on = f"the v2 U-Nets ({', '.join(TRIAGE_DETECTORS)})"
+    supported = ", ".join(name for names, _ in TRIAGE_DETECTORS.values() for name in names)
     if record["model"] is None and record["architecture"] is None:
         warn(
-            "the detector of these DCVs is not known, so it is not checked: the triage models were "
-            f"trained and calibrated on DCVs of {trained_on} only"
+            "the detector of these DCVs is not known, so it is not checked: triage supports DCVs of "
+            f"{supported} (trained on v2 detections)"
         )
         return
     kind = is_triage_detector(record)
-    if kind == "v2":
+    if kind in TRIAGE_DETECTORS:
         return
-    if kind == "v2 fine-tune":
+    if kind is not None:  # a fine-tune of a supported model
         warn(
-            f"these DCVs were detected by {record['model']}, fine-tuned from {record['parent']}: the triage "
-            f"models were trained on DCVs of {trained_on}, and fine-tuning changes DCV outlines and sizes, "
-            "so check the calls on a few DCVs"
+            f"these DCVs were detected by {record['model']}, fine-tuned from {record['parent']}: "
+            "fine-tuning changes DCV outlines and sizes, which the triage networks see, so check the "
+            "calls on a few DCVs"
         )
         return
     name = record["model"] or "a detector whose name is not recorded"
     architecture_text = record["architecture"] or "architecture not recorded"
     parent = f", fine-tuned from {record['parent']}" if record["role"] == "fine_tuned" else ""
     message = (
-        f"these DCVs were detected by {name} ({architecture_text}{parent}), but the triage models were "
-        f"trained and calibrated on DCVs of {trained_on}: another detector's outlines, sizes and crops "
-        "differ, so p_np and the NP-DCV call are not validated for them"
+        f"these DCVs were detected by {name} ({architecture_text}{parent}), but triage supports DCVs of "
+        f"{supported} only: another detector's outlines, sizes and crops differ, so p_np and the NP-DCV "
+        "call are not validated for them"
     )
     if not allow_other_detector:
         raise ValueError(
-            message + ". Detect with a v2 model (load_model(name='dcv-banc-v2') / --model-name dcv-banc-v2) "
-            "for triage, or pass allow_other_detector=True (--allow-other-detector) to run it anyway"
+            message + ". Detect with one of those models, or pass allow_other_detector=True "
+            "(--allow-other-detector) to run it anyway"
         )
     warn(message + "; running anyway because allow_other_detector=True: the calls are NOT validated")
 
@@ -866,7 +882,7 @@ def triage(
 
     Example
     -------
-    >>> v2 = dcvdetect.load_model(name="dcv-banc-v2")       # triage was trained on v2 detections
+    >>> v2 = dcvdetect.load_model(name="dcv-banc-v2")       # or the default joint model
     >>> prob, dcvs = v2.detect(em, voxel_size_nm=(45, 4, 4))
     >>> called = dcvdetect.triage(dcvs.table, em, dcvs.labels, voxel_size_nm=(45, 4, 4),
     ...                           dataset="banc", detected_with="banc",

@@ -107,7 +107,7 @@ default at the time: 2,000 steps, batch 16, a validation every 200 steps, seed 4
 rate was 1e-3, the default before [the sweep](finetuning.md#how-the-defaults-were-chosen) set 1e-4 for
 fine-tuning; the script pins `lr=1e-3` so it reproduces these numbers.
 
-**Results** (`docs/finetune_hydra_scores.csv`; run 2026-11-20 with this branch at `dad7a9e`, HMS O2). `start="auto"` chose the BANC model (zero-shot
+**Results** (`docs/finetune_hydra_scores.csv`; run 2026-11-20 with dcvdetect at `dad7a9e`, on a cluster GPU). `start="auto"` chose the BANC model (zero-shot
 voxel AP on the training rows 0.127, against 0.099 for FAFB), so its run is the BANC run. Both
 fine-tunes ran all 2,000 steps; the best validation checkpoint was step 1,200 (from FAFB) and
 1,800 (from BANC), and the re-tuned threshold was 0.55 for both. The 7-13 test half is scored
@@ -134,7 +134,8 @@ finding 71 of 77 DV and 37 of 46 DVH vesicles (from FAFB, at its re-tuned 0.55),
 calls 56 of 102 clear vesicles. At 0.8 it calls 1 clear vesicle and 56 DV, but few DVH. On the
 human SHL55 labels the gain is smaller: at 0.55 the model fine-tuned from FAFB calls 68% of DV
 and 33% of CV patches; at 0.8, 13% and 2.1%. The released models' rows reproduce the
-reverse-transfer test of the same weights (htem/dcv-segmentation, `eval/external/vesiclepy`)
+reverse-transfer test of the same weights ([htem/drosophila_dense_core_vesicles](https://github.com/htem/drosophila_dense_core_vesicles),
+`dcv_segmentation/eval/external/vesiclepy`)
 exactly. VesiclePy is better on both tests, but its
 rows are not a held-out comparison (see the caveats).
 

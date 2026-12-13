@@ -214,7 +214,7 @@ def default_for(parameter, entry):
     return parameter.default
 
 
-KMD = "dcv-segmentation train/train_v2.py"
+KMD = "dcv_segmentation/train/train_v2.py"
 FINETUNE_PARAMETERS = [
     Parameter(
         "iterations",
@@ -259,7 +259,7 @@ FINETUNE_PARAMETERS = [
         "You measure DCV sizes (size or keep), or you count DCVs (retune).",
         str,
         source="retune: dcvdetect (suggest_threshold); size: KMD's rule for the released 0.8, "
-        "dcv-segmentation eval/scripts/evaluate_model.py:811-818, eval/README.md:35-36",
+        "dcv_segmentation/eval/scripts/evaluate_model.py:811-818, eval/README.md:35-36",
     ),
     Parameter(
         "replay",

@@ -5,10 +5,11 @@ of one connectome and adds the call to the DCV table. The README section
 [Triage](../README.md#triage-which-dcvs-look-neuropeptidergic) shows how to run it; this page defines
 the input, the output and what was checked.
 
-The triage networks were trained, and their thresholds set, on DCVs detected by the v2 models
-(`dcv-banc-v2`, `dcv-fafb-v2`). They have not been validated on detections of the default detector
-since dcvdetect 2.0, `joint_fafb_banc_v1`; for the paper's call, detect with `--model-name
-dcv-banc-v2` (or `dcv-fafb-v2`).
+Triage takes detections of the v2 models (`dcv-banc-v2`, `dcv-fafb-v2`) and of the default
+detector since dcvdetect 2.0, `joint_fafb_banc_v1` (and its fold-0 model). The triage networks were
+trained, and their thresholds set, on DCVs detected by the v2 models; on the joint model's detections
+the calls have not been separately benchmarked (the joint model also finds paler DCVs, which may score
+lower `p_np`). The paper's NP-DCV call used v2 detections (`--model-name dcv-banc-v2` or `dcv-fafb-v2`).
 
 ## What the call means
 
@@ -73,13 +74,15 @@ threshold and the counts.
 - A model applied to detections made with the other connectome's detector, or to EM with the other
   connectome's pixel size, stops with an error. `--allow-other-dataset` / `allow_other_dataset=True`
   runs it anyway and warns that the calls are not validated.
-- The triage networks were trained and calibrated on DCVs detected by the v2 U-Nets
-  (`dcv-banc-v2`, `dcv-fafb-v2`, and models fine-tuned from them). DCVs of any other detector,
-  including the default `joint_fafb_banc_v1`, have other outlines and sizes, so other crops and
-  masks: triage stops with an error naming the detector (read from the run's `dcvdetect.json`, or
-  `detector=` / `detector_architecture=` in Python). `--allow-other-detector` /
-  `allow_other_detector=True` runs it anyway and warns that the calls are NOT validated; the
-  choice is recorded in `dcvdetect_triage.json`. When the detector is not known (Python, no
+- The detector is checked (read from the run's `dcvdetect.json`, or `detector=dcvs.provenance` /
+  a model name in Python), before the EM is opened or the weights are fetched. The v2 models
+  (`dcv-banc-v2`, `dcv-fafb-v2`) and the joint models (`joint_fafb_banc_v1`,
+  `joint_fafb_banc_v1-cvf0`) run without a word. A model fine-tuned from any of them (its recorded
+  role and parent, whatever its name) runs with a warning: fine-tuning moves DCV outlines and sizes,
+  which the networks see. Any other detector (VesiclePy, say) has other outlines and sizes, so other
+  crops and masks: triage stops with an error naming it, and `--allow-other-detector` /
+  `allow_other_detector=True` runs it anyway with a warning that the calls are NOT validated (the
+  choice is recorded in `dcvdetect_triage.json`). When the detector is not known (Python, no
   `detector=`), a warning says it was not checked.
 - Labels on the 8 nm grid (preset `evaluation`) work, with a warning: the networks were trained on
   masks from 16 nm labels.

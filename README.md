@@ -338,21 +338,20 @@ classifies as neuropeptidergic are the paper's **NP-DCVs**, and the paper's NP-D
 DCV-rich cell types are built on this call. The step is optional, runs after `detect`, and exists
 for the BANC and FAFB connectomes only, with one network trained on each.
 
-**Triage is trained on DCVs found by the v2 U-Nets** (`dcv-banc-v2`, `dcv-fafb-v2`), so detect with
-one of them first. DCVs of another detector, including the default `joint_fafb_banc_v1`, have other
-outlines and sizes and so other crops: `triage` refuses them unless you pass `--allow-other-detector`
-(`allow_other_detector=True`), and then warns that the calls are not validated.
+Triage takes DCVs of the default `joint_fafb_banc_v1` and of the v2 models (`dcv-banc-v2`,
+`dcv-fafb-v2`). The triage networks were trained on DCVs detected by the v2 models; on the joint model's detections the calls have not been separately benchmarked (the joint model also finds paler DCVs, which may score lower `p_np`). Fine-tunes of either run with a warning; DCVs of any other detector
+are refused unless you pass `--allow-other-detector` (`allow_other_detector=True`).
 
 ```bash
-dcvdetect detect my_em.zarr/raw --voxel-size 45 4 4 --model-name dcv-banc-v2 --domain cell --output run.zarr
+dcvdetect detect my_em.zarr/raw --voxel-size 45 4 4 --dataset banc --domain cell --output run.zarr
 dcvdetect triage run.zarr my_em.zarr/raw --dataset banc --weights dcv_triage_checkpoints.zip
 ```
 
 ```python
 import dcvdetect
 
-v2 = dcvdetect.load_model(name="dcv-banc-v2")
-prob, dcvs = v2.detect(em, voxel_size_nm=(45, 4, 4))
+model = dcvdetect.load_model("banc")  # joint_fafb_banc_v1; name="dcv-banc-v2" for the paper's call
+prob, dcvs = model.detect(em, voxel_size_nm=(45, 4, 4))
 triage = dcvdetect.load_triage("banc", weights="dcv_triage_checkpoints.zip")
 called = triage.call(
     dcvs.table,
@@ -360,7 +359,7 @@ called = triage.call(
     dcvs.labels,
     voxel_size_nm=(45, 4, 4),
     detected_with="banc",
-    detector=dcvs.provenance["model"],
+    detector=dcvs.provenance,
 )
 called["np_dcv"].mean()  # share of DCVs called neuropeptidergic
 ```
@@ -375,8 +374,8 @@ model, the weights and the threshold.
 | `--weights` / `weights=` | `dcv_triage_checkpoints.zip`, or a folder with the `.pt` files | `$DCVDETECT_WEIGHTS`, the cache, then a download |
 | `--threshold` / `threshold=` | threshold on `p_np`, 0-1 | the model's |
 | `--allow-other-dataset` / `allow_other_dataset=True` | run on EM or detections of the other connectome anyway (warns; not validated) | off |
-| `--allow-other-detector` / `allow_other_detector=True` | score DCVs of a detector other than the v2 U-Nets (e.g. `joint_fafb_banc_v1`) anyway (warns; not validated) | off |
-| (from the run) / `detector=`, `detector_architecture=` | the model that detected the DCVs, checked against the v2 U-Nets | the run's `dcvdetect.json` (CLI); not checked, with a warning, when not given (Python) |
+| `--allow-other-detector` / `allow_other_detector=True` | score DCVs of a detector outside the v2 and joint models (e.g. VesiclePy) anyway (warns; not validated) | off |
+| (from the run) / `detector=`, `detector_architecture=` | the model that detected the DCVs, checked against the v2 and joint models (fine-tunes of them warn) | the run's `dcvdetect.json` (CLI); not checked, with a warning, when not given (Python) |
 | `--out` | table to write | the run's `dcvs` table, in place |
 | `--voxel-size`, `--mip`, `--invert`, `--device` | as for `detect` | those `detect` recorded; cuda if present |
 
@@ -406,9 +405,7 @@ because the staining of the two datasets differs: `triage` stops with an error w
 meets FAFB detections or 8 nm EM (and the reverse), unless you pass `--allow-other-dataset`. The
 BANC model reads the EM at 4 nm, so give it the 4 nm EM, not an 8 nm mip. Use the default
 `production` preset for detection: the networks were trained on masks from its 16 nm labels.
-The triage networks were trained and their thresholds set on DCVs detected by the v2 models. On
-detections of `joint_fafb_banc_v1`, which finds more pale, low-contrast DCVs, they have not been
-validated; for the paper's NP-DCV call, detect with `--model-name dcv-banc-v2` (or `dcv-fafb-v2`).
+The triage networks were trained on DCVs detected by the v2 models; on the joint model's detections the calls have not been separately benchmarked (the joint model also finds paler DCVs, which may score lower `p_np`). The paper's NP-DCV call used v2 detections (`--model-name dcv-banc-v2` or `dcv-fafb-v2`).
 
 **Weights.** `dcv_triage_checkpoints.zip` (269 MB) in the Dataverse deposit
 ([doi:10.7910/DVN/AJTJKJ](https://doi.org/10.7910/DVN/AJTJKJ), `dcv_detections/models/`) holds

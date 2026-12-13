@@ -45,8 +45,8 @@ other voxel of the crop is background, including predictions nobody clicked. A 1
 each positive is left out of the loss, because there the outline is a guess. `relabel=True`
 (`--relabel`) labels the clicks again with the fine-tuned model and trains once more. Without a
 start model (`start=None`) every click is a disk, with a warning. The 80 nm default lies between
-the median per-section diameter of the published detections (62-77 nm; dcv-segmentation
-`DATA_CATALOG.md`) and the median largest-section diameter of painted BANC DCVs (95-98 nm in
+the median per-section diameter of the published detections (62-77 nm, in the DCV tables of the
+data deposit) and the median largest-section diameter of painted BANC DCVs (95-98 nm in
 `bancdcvsoma000` and `bancdcvsoma040`); clicks usually land where a DCV looks clearest.
 
 **How clicks are scored** (`dcvdetect.evaluate_points`). A predicted DCV within 40 nm of a
@@ -134,9 +134,9 @@ voxel (0, 0, 0).
    - `"keep"`: the start model's threshold;
    - `"size"`: the threshold at which the median predicted DCV diameter (largest section,
      2 sqrt(area / pi)) is closest to the median painted one, ties within 0.01 going to the best
-     object F1. This is how KMD chose the released 0.8 (dcv-segmentation
-     `eval/scripts/evaluate_model.py:811-818`, `eval/README.md:35-36`,
-     `eval/scripts/plot_banc_threshold_compare.py:7-10`). It needs painted validation volumes
+     object F1. This is how KMD chose the released 0.8 (`dcv_segmentation/` of
+     [htem/drosophila_dense_core_vesicles](https://github.com/htem/drosophila_dense_core_vesicles): `eval/scripts/evaluate_model.py:811-818`,
+     `eval/README.md:35-36`, `eval/scripts/plot_banc_threshold_compare.py:7-10`). It needs painted validation volumes
      (clicks carry no size) and stops with an error before training otherwise;
    - a number between 0 and 1 sets it.
 
@@ -164,7 +164,7 @@ are recorded in `dcvdetect_model.json` and `report.json`.
 
 For the U-Net models (v2) and training from scratch; the nnU-Net's is [below](#the-nnu-net-recipe).
 
-| setting | value | from KMD's code (htem/dcv-segmentation, commit in `_upstream/manifest.json`) |
+| setting | value | from KMD's code (`dcv_segmentation/` of [htem/drosophila_dense_core_vesicles](https://github.com/htem/drosophila_dense_core_vesicles); the vendored commit is in `_upstream/manifest.json`) |
 |---|---|---|
 | network | the start model's U-Net (3 sections in, 1 out, depth 4, 16 features) | `train/train_v2.py:532-533` |
 | input | 2.5D: the section and one either side, EM / 255 | `train_v2.py:135`, `utils_v2.py:514-521, 545` |
@@ -205,21 +205,21 @@ Fine-tuning options (generated from `dcvdetect.parameters.FINETUNE_PARAMETERS`):
 <!-- finetune-parameters:start -->
 | Python / CLI | default | unit | what it changes | when to change it | default from |
 |---|---|---|---|---|---|
-| `iterations` / `--iterations` | U-Net 2000, nnU-Net 1000 (fine-tune); 24000 (from scratch) | gradient steps | Training length (the learning-rate schedule runs over it); the best checkpoint is kept. | Validation still rising at the end (more). | from scratch: dcv-segmentation train/train_v2.py:161 MAX_STEPS; fine-tune: measured, docs/benchmarks/finetune_sweep.csv (U-Net), finetune_nnunet_hydra.csv (nnU-Net: best Hydra checkpoint at step 600) |
-| `val_every` / `--val-every` | U-Net 200, nnU-Net 100 (fine-tune); 1200 (from scratch) | steps | Steps between validations (checkpoint choice, early stopping). | Validation is slow on CPU (raise it) or the run is short (lower it). | from scratch: dcv-segmentation train/train_v2.py:179 VAL_EVERY_STEPS; fine-tune: 10 validations in the default length |
+| `iterations` / `--iterations` | U-Net 2000, nnU-Net 1000 (fine-tune); 24000 (from scratch) | gradient steps | Training length (the learning-rate schedule runs over it); the best checkpoint is kept. | Validation still rising at the end (more). | from scratch: dcv_segmentation/train/train_v2.py:161 MAX_STEPS; fine-tune: measured, docs/benchmarks/finetune_sweep.csv (U-Net), finetune_nnunet_hydra.csv (nnU-Net: best Hydra checkpoint at step 600) |
+| `val_every` / `--val-every` | U-Net 200, nnU-Net 100 (fine-tune); 1200 (from scratch) | steps | Steps between validations (checkpoint choice, early stopping). | Validation is slow on CPU (raise it) or the run is short (lower it). | from scratch: dcv_segmentation/train/train_v2.py:179 VAL_EVERY_STEPS; fine-tune: 10 validations in the default length |
 | `early_stopping` / `--early-stopping` | 6 | validations | Stop after this many validations without a better score; 0 never stops early. | Noisy validation (raise it). | measured: never stopped a sweep run short of its best by more than 0.005 AP (docs/benchmarks/finetune_sweep.csv) |
-| `threshold` / `--threshold` | retune | retune / keep / size / 0-1 | The new model's threshold. retune: best object F1 on the validation volumes (may fall well below 0.8, which makes DCVs larger); keep: the start model's; size: median predicted DCV diameter closest to the painted one (needs painted validation); a number sets it. | You measure DCV sizes (size or keep), or you count DCVs (retune). | retune: dcvdetect (suggest_threshold); size: KMD's rule for the released 0.8, dcv-segmentation eval/scripts/evaluate_model.py:811-818, eval/README.md:35-36 |
+| `threshold` / `--threshold` | retune | retune / keep / size / 0-1 | The new model's threshold. retune: best object F1 on the validation volumes (may fall well below 0.8, which makes DCVs larger); keep: the start model's; size: median predicted DCV diameter closest to the painted one (needs painted validation); a number sets it. | You measure DCV sizes (size or keep), or you count DCVs (retune). | retune: dcvdetect (suggest_threshold); size: KMD's rule for the released 0.8, dcv_segmentation/eval/scripts/evaluate_model.py:811-818, eval/README.md:35-36 |
 | `replay` / `--replay` | off | fafb / banc / cutout names | Mix our painted soma cutouts into training (fafb / banc: 8 cutouts of that dataset; or comma-separated names). From GCS (dcvdetect[gcs] and credentials); never validated on. | The fine-tuned model must keep working on our data too, or your annotation is very small. | dcvdetect |
 | `replay_fraction` / `--replay-fraction` | 0.25 | share of each batch | With replay: the share of training crops drawn from our cutouts. | Your data drifts too far from ours (raise) or barely improves (lower). | dcvdetect |
-| `lr` / `--lr` | U-Net 1e-4, nnU-Net 1e-3 (fine-tune); 1e-3 (from scratch) | learning rate | Learning rate at the start of the schedule. U-Net: AdamW, cosine to 1e-5; nnU-Net: SGD with Nesterov momentum 0.99, poly decay to 0 (nnU-Net's recipe). | The validation score falls from step 0 (lower it) or barely moves (raise it). | from scratch: dcv-segmentation train/train_v2.py:151 LR; fine-tune: measured (U-Net: 1e-3 collapsed on 1-2 cutouts; nnU-Net: 1e-3 adapted best on Hydra, 1e-2 collapsed; docs/benchmarks/finetune_nnunet_*.csv) |
-| `batch_size` / `--batch-size` | U-Net 16, nnU-Net 12 (GPU); U-Net 4, nnU-Net 2 (CPU) | crops per step | Crops per gradient step. Memory and speed; small batches are noisier. | Out of GPU memory (lower). | GPU: dcv-segmentation train/train_v2.py:148 BATCH_SIZE (U-Net), nnU-Net plans batch_size (nnU-Net); CPU: dcvdetect |
-| `seed` / `--seed` | 42 |  | Random seed for the split, crops and augmentation. | To check a result is not luck (try several). | dcv-segmentation train/train_v2.py:204 SEED |
+| `lr` / `--lr` | U-Net 1e-4, nnU-Net 1e-3 (fine-tune); 1e-3 (from scratch) | learning rate | Learning rate at the start of the schedule. U-Net: AdamW, cosine to 1e-5; nnU-Net: SGD with Nesterov momentum 0.99, poly decay to 0 (nnU-Net's recipe). | The validation score falls from step 0 (lower it) or barely moves (raise it). | from scratch: dcv_segmentation/train/train_v2.py:151 LR; fine-tune: measured (U-Net: 1e-3 collapsed on 1-2 cutouts; nnU-Net: 1e-3 adapted best on Hydra, 1e-2 collapsed; docs/benchmarks/finetune_nnunet_*.csv) |
+| `batch_size` / `--batch-size` | U-Net 16, nnU-Net 12 (GPU); U-Net 4, nnU-Net 2 (CPU) | crops per step | Crops per gradient step. Memory and speed; small batches are noisier. | Out of GPU memory (lower). | GPU: dcv_segmentation/train/train_v2.py:148 BATCH_SIZE (U-Net), nnU-Net plans batch_size (nnU-Net); CPU: dcvdetect |
+| `seed` / `--seed` | 42 |  | Random seed for the split, crops and augmentation. | To check a result is not luck (try several). | dcv_segmentation/train/train_v2.py:204 SEED |
 | `val_fraction` / `--val-fraction` | 0.2 | share of volumes | Whole volumes held out for validation when none are given (at least one). | Few volumes: give the validation volumes yourself. | dcvdetect |
 | `disk_diameter_nm` / `--disk-diameter-nm` | 80 | nm | Clicks: disk painted where the start model finds no DCV. | DCVs in your data are much larger or smaller. | dcvdetect: BANC / FAFB median DCV diameters 62-98 nm (dcvdetect.pointlabels) |
 | `relabel` / `--relabel` | off |  | Clicks: label them again with the fine-tuned model and train once more. | The start model missed many clicked DCVs (many disks). | dcvdetect |
 | `gt_min_diameter_nm` / `--gt-min-diameter-nm` | 50 | nm | Painted DCVs narrower than this are set to background; 0 keeps all. | Only with a reason: it defines what a DCV is. | the ground truth's floor (train_v2.py:95-108) |
-| `crop_px` / `--crop-px` | U-Net 320; nnU-Net 512 (the model's patch) | px (8 nm grid) | Size of each training crop (U-Net: multiple of 16; nnU-Net: the training patch, multiple of 128). | Rarely; memory. | dcv-segmentation train/train_v2.py:144 CROP_SIZE; nnU-Net plans patch_size |
-| `loss_px` / `--loss-px` | 256 (U-Net only) | px (8 nm grid) | U-Net: centre of the crop that is supervised (the rest is context). An nnU-Net learns from its whole patch. | Rarely; together with crop_px. | dcv-segmentation train/train_v2.py:145 LOSS_SIZE |
+| `crop_px` / `--crop-px` | U-Net 320; nnU-Net 512 (the model's patch) | px (8 nm grid) | Size of each training crop (U-Net: multiple of 16; nnU-Net: the training patch, multiple of 128). | Rarely; memory. | dcv_segmentation/train/train_v2.py:144 CROP_SIZE; nnU-Net plans patch_size |
+| `loss_px` / `--loss-px` | 256 (U-Net only) | px (8 nm grid) | U-Net: centre of the crop that is supervised (the rest is context). An nnU-Net learns from its whole patch. | Rarely; together with crop_px. | dcv_segmentation/train/train_v2.py:145 LOSS_SIZE |
 | `freeze_encoder` / `--freeze-encoder` | off |  | Train the decoder only; the encoder keeps the start model's weights. | Very little annotation, or to keep the start model's features (try both). | dcvdetect |
 | `val_tta` / `--val-tta` | off |  | nnU-Net: mirroring test-time augmentation when validating checkpoints (4x slower). The report and the saved model always use it, as deployed. | Validation is cheap for you and you want selection on exactly the deployed prediction. | dcvdetect |
 | `num_workers` / `--num-workers` | torch's choice | CPU threads | Threads torch may use on CPU. | Sharing a machine. | dcvdetect |
@@ -382,12 +382,14 @@ its sha256.
 
 ## Compared with retraining VesiclePy
 
-For our VesiclePy comparison (htem/dcv-gt, branch `vesiclepy`, `vesiclepy/README.md`), VesiclePy
+For our VesiclePy comparison (data and code public in [htem/drosophila_dense_core_vesicles](https://github.com/htem/drosophila_dense_core_vesicles),
+[`dcv_gt/vesiclepy/README.md`](https://github.com/htem/drosophila_dense_core_vesicles/blob/main/dcv_gt/vesiclepy/README.md)), VesiclePy
 was fine-tuned with its own "continue retraining from a checkpoint" recipe: the legacy PyTorch
 Connectomics at commit 8f242a5a (VesiclePy needs its yacs `Trainer` API), a YAML configuration,
 CLAHE preprocessing of the EM, targets prepared by a separate script (`prep_ft_data.py`), 10,000
 iterations per fold, and a checkpoint chosen afterwards by validation loss. One fold took 1.22-1.32 h
-(FAFB) and 1.75-2.08 h (BANC) of training on one cluster GPU (`results/finetune/ft_training.csv`).
+(FAFB) and 1.75-2.08 h (BANC) of training on one cluster GPU
+(`dcv_gt/vesiclepy/results/finetune/ft_training.csv`).
 dcvdetect differs in how it is run: it installs with the detector (no second framework, no
 configuration file), takes your volumes in their own formats with their voxel sizes and checks
 them, accepts clicks as well as painted masks, selects the checkpoint on the score that is

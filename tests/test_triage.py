@@ -259,18 +259,34 @@ def test_cli_triage_on_a_detect_output(synthetic_em, random_network, tmp_path, m
             )
 
 
-def test_triage_refuses_dcvs_of_another_detector(banc_triage):
-    """The triage networks were trained on v2 detections: DCVs of the joint model need an opt-in."""
+def test_triage_supports_v2_and_joint_and_refuses_other_detectors(banc_triage):
+    """v2 and joint detections run silently; a third-party detector needs an opt-in."""
     assert T.is_triage_detector("dcv-banc-v2") == T.is_triage_detector("dcv-fafb-v2", "UNet") == "v2"
+    assert T.is_triage_detector("joint_fafb_banc_v1", "nnUNet2D") == "joint"
+    assert T.is_triage_detector("joint_fafb_banc_v1-cvf0") == "joint"
     assert T.is_triage_detector("dcv-banc-v2-ft-20261213-0402") is None  # a name alone proves nothing
-    assert T.is_triage_detector("joint_fafb_banc_v1", "nnUNet2D") is None
-    assert (
-        T.is_triage_detector("dcv-banc-v2", "nnUNet2D") is None and T.is_triage_detector("vesiclepy") is None
-    )
+    assert T.is_triage_detector("dcv-banc-v2", "nnUNet2D") is None  # name and architecture disagree
+    assert T.is_triage_detector("vesiclepy") is None
     em, labels, table = _scene()
-    joint = dict(detector="joint_fafb_banc_v1", detector_architecture="nnUNet2D")
+    import warnings
+
+    for detector in (
+        dict(detector="dcv-banc-v2"),
+        dict(detector="joint_fafb_banc_v1", detector_architecture="nnUNet2D"),
+        dict(
+            detector={
+                "model": "joint_fafb_banc_v1-cvf0",
+                "architecture": "nnUNet2D",
+                "role": "cross_validation_fold",
+            }
+        ),
+    ):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # no refusal, not a word
+            banc_triage.call(table, em, labels, voxel_size_nm=(45, 4, 4), detected_with="banc", **detector)
+    vesiclepy = dict(detector="vesiclepy", detector_architecture="VesiclePy")
     with pytest.raises(ValueError, match="allow_other_detector"):
-        banc_triage.call(table, em, labels, voxel_size_nm=(45, 4, 4), detected_with="banc", **joint)
+        banc_triage.call(table, em, labels, voxel_size_nm=(45, 4, 4), detected_with="banc", **vesiclepy)
     with pytest.warns(dcvdetect.DCVDetectWarning, match="NOT validated"):
         out = banc_triage.call(
             table,
@@ -279,19 +295,14 @@ def test_triage_refuses_dcvs_of_another_detector(banc_triage):
             voxel_size_nm=(45, 4, 4),
             detected_with="banc",
             allow_other_detector=True,
-            **joint,
+            **vesiclepy,
         )
     assert out["triage_ok"].all()
-    import warnings
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")  # a v2 detector passes without a word
-        banc_triage.call(
-            table, em, labels, voxel_size_nm=(45, 4, 4), detected_with="banc", detector="dcv-banc-v2"
-        )
 
 
-def test_cli_triage_needs_an_opt_in_for_the_joint_model(synthetic_em, random_network, tmp_path, monkeypatch):
+def test_cli_triage_takes_the_joint_model_and_refuses_others(
+    synthetic_em, random_network, tmp_path, monkeypatch
+):
     monkeypatch.setenv("DCVDETECT_CACHE", str(tmp_path / "cache"))
     em = np.kron(synthetic_em, np.ones((1, 2, 2), np.uint8))
     np.save(tmp_path / "em.npy", em)
@@ -331,32 +342,42 @@ def test_cli_triage_needs_an_opt_in_for_the_joint_model(synthetic_em, random_net
         "--device",
         "cpu",
     ]
+    cli.main(triage)  # the joint model's DCVs: no opt-in needed
+    record = json.loads((run / "dcvdetect_triage.json").read_text())
+    assert record["detector"] == "joint_fafb_banc_v1" and record["allow_other_detector"] is False
+    # a third-party detector is refused without the opt-in
+    provenance.update(model="vesiclepy", architecture="VesiclePy")
+    (run / "dcvdetect.json").write_text(json.dumps(provenance))
     with pytest.raises(SystemExit, match="allow-other-detector"):
         cli.main(triage)
     with pytest.warns(dcvdetect.DCVDetectWarning, match="NOT validated"):
         cli.main([*triage, "--allow-other-detector"])
     record = json.loads((run / "dcvdetect_triage.json").read_text())
-    assert record["detector"] == "joint_fafb_banc_v1" and record["allow_other_detector"] is True
+    assert record["detector"] == "vesiclepy" and record["allow_other_detector"] is True
 
 
 def test_triage_judges_fine_tunes_by_their_recorded_parent(banc_triage):
-    """A fine-tune of a v2 model passes with a warning whatever its name; of the joint model, refused."""
+    """A fine-tune of a v2 or a joint model runs with a warning whatever its name; of another
+    detector, it is refused."""
     em, labels, table = _scene()
-    for name in ("dcv-banc-v2-ft-20261213-0402", "my_lab_dcv_model"):
-        provenance = dict(model=name, architecture="UNet", role="fine_tuned", parent="dcv-banc-v2")
-        assert T.is_triage_detector(provenance) == "v2 fine-tune"
-        with pytest.warns(dcvdetect.DCVDetectWarning, match="fine-tuned from dcv-banc-v2"):
+    fine_tunes = [
+        (dict(model="dcv-banc-v2-ft-20261213-0402", architecture="UNet", parent="dcv-banc-v2"), "v2"),
+        (dict(model="my_lab_dcv_model", architecture="UNet", parent="dcv-banc-v2"), "v2"),
+        (
+            dict(model="joint_fafb_banc_v1-ft-x", architecture="nnUNet2D", parent="joint_fafb_banc_v1"),
+            "joint",
+        ),
+    ]
+    for provenance, family in fine_tunes:
+        provenance = dict(provenance, role="fine_tuned")
+        assert T.is_triage_detector(provenance) == f"fine-tune of {family}"
+        with pytest.warns(dcvdetect.DCVDetectWarning, match=f"fine-tuned from {provenance['parent']}"):
             banc_triage.call(
                 table, em, labels, voxel_size_nm=(45, 4, 4), detected_with="banc", detector=provenance
             )
-    joint_ft = dict(
-        model="joint_fafb_banc_v1-ft-x",
-        architecture="nnUNet2D",
-        role="fine_tuned",
-        parent="joint_fafb_banc_v1",
-    )
-    with pytest.raises(ValueError, match="fine-tuned from joint_fafb_banc_v1"):
-        banc_triage.call(table, em, labels, voxel_size_nm=(45, 4, 4), detected_with="banc", detector=joint_ft)
+    other_ft = dict(model="vp-ft", architecture="VesiclePy", role="fine_tuned", parent="vesiclepy")
+    with pytest.raises(ValueError, match="fine-tuned from vesiclepy"):
+        banc_triage.call(table, em, labels, voxel_size_nm=(45, 4, 4), detected_with="banc", detector=other_ft)
     with pytest.raises(ValueError, match="whose name is not recorded"):
         T.check_detector(None, "nnUNet2D", allow_other_detector=False)
 
@@ -373,13 +394,13 @@ def test_triage_refuses_before_opening_the_em_or_loading_weights(banc_triage, tm
             Table.from_rows([]),
             "em.zarr",
             None,
-            detector="joint_fafb_banc_v1",
-            detector_architecture="nnUNet2D",
+            detector="vesiclepy",
+            detector_architecture="VesiclePy",
         )
     run = tmp_path / "run.zarr"
     run.mkdir()
     (run / "dcvdetect.json").write_text(
-        json.dumps({"model": "joint_fafb_banc_v1", "architecture": "nnUNet2D", "dataset": "banc"})
+        json.dumps({"model": "vesiclepy", "architecture": "VesiclePy", "dataset": "banc"})
     )
     (run / "dcvs.csv").write_text("group_id,z_px,y_px,x_px\n")
     monkeypatch.setattr(dcvdetect, "load_triage", never)
