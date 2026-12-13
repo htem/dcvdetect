@@ -34,11 +34,20 @@ What happens, in order (docs/finetuning.md has the reasons):
      the recipe, the dcvdetect version), report.json (start model against fine-tuned model
      on the validation volumes) and training_log.csv.
 
-Which models can be fine-tuned. This recipe trains KMD's U-Net, so it starts from the U-Net
-models (the preprint's v2: dcv-fafb-v2, dcv-banc-v2) or from scratch. The default detector
-since dcvdetect 2.0, joint_fafb_banc_v1, is an nnU-Net; fine-tuning it is not supported yet
-(its training pieces are in dcvdetect.models.nnunet2d), so start="auto", "fafb" and "banc"
-choose among the U-Net models, and an nnU-Net start model is refused.
+Which models can be fine-tuned. Both released architectures, each with the recipe it was
+trained with:
+  * nnU-Net 2D models (joint_fafb_banc_v1, the default since dcvdetect 2.0): nnU-Net v2.5.1's
+    own training, re-implemented in dcvdetect.models.nnunet2d_train: one case per section (3
+    sections as channels, cropped to non-zero, z-scored per case exactly as for prediction),
+    512 px patches (a third centred on a DCV), nnU-Net's 2D augmentation, Dice + cross-entropy
+    with the ignore label over the deep-supervision outputs, SGD with Nesterov momentum and a
+    poly schedule, mixed precision on a GPU. Unannotated pixels get the ignore label. Only the
+    fine-tuning length, learning rate and checkpoint choice are dcvdetect's (measured:
+    docs/finetuning.md);
+  * U-Net models (the preprint's v2: dcv-fafb-v2, dcv-banc-v2), and training from scratch:
+    KMD's recipe above.
+start="fafb" and "banc" mean the newest released model for that dataset (joint_fafb_banc_v1
+since 2.0); a registry name ("dcv-banc-v2", "joint_fafb_banc_v1-cvf0") picks one exactly.
 """
 
 import contextlib
@@ -62,8 +71,9 @@ from ._upstream.unet import UNet
 from ._warnings import warn
 from .annotations import as_annotated_volume, split_volumes
 from .inference import predict_volume
+from .models import nnunet2d, nnunet2d_train
 from .pointlabels import DISK_DIAMETER_NM, pseudo_label
-from .registry import entry_datasets, list_models, select_model, sha256_file
+from .registry import entry_datasets, list_models, load_registry, select_model, sha256_file
 from .scoring import (
     evaluate,
     evaluate_points,
@@ -91,6 +101,16 @@ CPU_BATCH_SIZE = 4
 THRESHOLD_RULES = ("retune", "keep", "size")
 REPLAY_FRACTION = 0.25  # share of each batch drawn from our cutouts when replay is on
 REPLAY_DEFAULT_N = 8  # cutouts replayed when replay names a dataset ("fafb" / "banc")
+
+# Fine-tuning defaults for the nnU-Net models (joint_fafb_banc_v1), measured by the benchmark in
+# docs/benchmarks/finetune_nnunet_*.csv (tools/finetune_sweep.py; docs/finetuning.md, "nnU-Net
+# models: how the defaults were chosen"). nnU-Net itself trains from scratch at lr 1e-2 for
+# 250 epochs of 250 steps; each is a parameter.
+NNUNET_FINETUNE_ITERATIONS = 1000
+NNUNET_FINETUNE_VAL_EVERY = 100
+NNUNET_FINETUNE_LR = 1e-3
+NNUNET_GPU_BATCH_SIZE = 12  # the plans' batch size of joint_fafb_banc_v1 (512 px patches)
+NNUNET_CPU_BATCH_SIZE = 2
 
 # Where each setting comes from (htem/dcv-segmentation at the commit in _upstream/manifest.json).
 RECIPE_SOURCES = {
@@ -131,10 +151,12 @@ class FineTuneResult:
     path      the model folder
     report    dict: start model against fine-tuned model on the validation volumes
     plan      dict: the volumes, split, start model and settings that were used
+    start_model  the DCVModel fine-tuning started from (None from scratch)
     """
 
-    def __init__(self, model, path, report, plan):
+    def __init__(self, model, path, report, plan, start_model=None):
         self.model, self.path, self.report, self.plan = model, path, report, plan
+        self.start_model = start_model
 
     def __repr__(self):
         return f"FineTuneResult({self.path}, threshold {self.report.get('finetuned', {}).get('threshold')})"
@@ -152,16 +174,59 @@ def _device(device):
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def _predict(network, volume, device, batch_size):
-    """Probability (uint8) of an AnnotatedVolume's EM, with the deployed tiled inference."""
-    was_training = network.training
-    network.eval()
-    out = np.zeros(volume.em.shape, dtype=np.uint8)
-    grid = Volume(volume.em, volume.voxel_size_nm, model_xy_nm=float(volume.voxel_size_nm[1]))
-    predict_volume(network, grid, out, z_context=3, device=device, batch_size=batch_size)
-    if was_training:
-        network.train()
-    return out
+def _is_nnunet(entry):
+    return entry is not None and entry.get("architecture", {}).get("class") == nnunet2d.ARCHITECTURE_CLASS
+
+
+class _Backend:
+    """How one architecture is run during fine-tuning: KMD's tiled inference for the U-Net,
+    nnU-Net's sliding window for the nnU-Net models.
+
+    entry : the start model's registry entry (None: a U-Net from scratch)
+    val_tta : nnU-Net only: mirroring while validating checkpoints (the report always mirrors,
+        as deployed)
+    amp : nnU-Net only: validate checkpoints under fp16 autocast on CUDA
+    """
+
+    def __init__(self, entry=None, val_tta=False, amp=True):
+        self.entry = entry
+        self.nnunet = _is_nnunet(entry)
+        self.val_tta, self.amp = bool(val_tta), bool(amp)
+
+    def predict(self, network, volume, device, batch_size, final=True):
+        """Probability (uint8) of an AnnotatedVolume's EM. final=False is the checkpoint
+        validation (nnU-Net: mirroring and precision as val_tta / amp say); final=True is
+        exactly the deployed prediction."""
+        was_training = network.training
+        network.eval()
+        out = np.zeros(volume.em.shape, dtype=np.uint8)
+        grid = Volume(volume.em, volume.voxel_size_nm, model_xy_nm=float(volume.voxel_size_nm[1]))
+        if self.nnunet:
+            deep_supervision = bool(getattr(network.decoder, "deep_supervision", False))
+            nnunet2d.set_deep_supervision(network, False)
+            fp16 = not final and self.amp and torch.device(device).type == "cuda"
+            nnunet2d.predict_volume(
+                network,
+                grid,
+                out,
+                self.entry["inference"],
+                z_context=3,
+                device=device,
+                batch_size=batch_size,
+                tta=True if final else self.val_tta,
+                precision="fp16" if fp16 else "fp32",
+            )
+            nnunet2d.set_deep_supervision(network, deep_supervision)
+        else:
+            predict_volume(network, grid, out, z_context=3, device=device, batch_size=batch_size)
+        if was_training:
+            network.train()
+        return out
+
+
+def _predict(network, volume, device, batch_size, backend=None, final=True):
+    """Probability (uint8) of an AnnotatedVolume's EM, with the deployed inference."""
+    return (backend or _Backend()).predict(network, volume, device, batch_size, final=final)
 
 
 def _border(shape, margin):
@@ -183,11 +248,11 @@ def _histograms(prob, truth, region):
     )
 
 
-def _score(network, volumes, device, batch_size, probs=None):
+def _score(network, volumes, device, batch_size, probs=None, backend=None, final=False):
     """The checkpoint-selection score: voxel AP over painted volumes when there are any
     (as KMD selects), else the best object F1 over clicked volumes. Returns
     (score, metric name, probabilities)."""
-    probs = probs or [_predict(network, v, device, batch_size) for v in volumes]
+    probs = probs or [_predict(network, v, device, batch_size, backend, final) for v in volumes]
     painted = [(v, p) for v, p in zip(volumes, probs) if v.kind == "mask"]
     if painted:
         pos = np.zeros(kmd_train.N_BINS, dtype=np.int64)
@@ -225,7 +290,9 @@ def score_volumes(model, volumes, batch_size=1):
     >>> score_volumes(dcvdetect.load_model("banc"), [vol])
     (0.81, 'voxel_ap')
     """
-    score, metric, _ = _score(model.network, volumes, model.device, batch_size)
+    score, metric, _ = _score(
+        model.network, volumes, model.device, batch_size, backend=_Backend(model.entry), final=True
+    )
     return score, metric
 
 
@@ -269,25 +336,41 @@ def _is_unet(entry):
     return entry.get("architecture", {}).get("class", "UNet") == "UNet"
 
 
+def _is_finetunable(entry):
+    return _is_unet(entry) or _is_nnunet(entry)
+
+
 def finetunable_models():
-    """The released production models this recipe can start from (the U-Net models)."""
-    return [e for e in list_models() if _is_unet(e)]
+    """The released production models finetune can start from (U-Net and nnU-Net 2D models),
+    as stored in the registry (a several-dataset model is listed once, unresolved)."""
+    return [e for e in list_models() if _is_finetunable(e)]
 
 
 def _check_finetunable(model):
-    if not _is_unet(model.entry):
+    if not _is_finetunable(model.entry):
         raise NotImplementedError(
-            f"{model.entry['name']} is an nnU-Net model; fine-tuning supports the U-Net models "
-            f"({', '.join(e['name'] for e in finetunable_models())}) or start=None for now"
+            f"{model.entry['name']} is a {model.entry.get('architecture', {}).get('class')} model; "
+            "fine-tuning supports the U-Net (v2) and nnU-Net 2D (joint_fafb_banc_v1) models"
         )
     return model
 
 
-def _load_start(start, device):
-    """start -> (DCVModel or None, registry entry or None, reason)."""
+def _registry_names():
+    return {e["name"] for e in load_registry()["models"]}
+
+
+def _load_start(start, device, dataset=None, start_weights=None):
+    """start -> (DCVModel or None, registry entry or None, reason).
+
+    dataset : for a model that serves several datasets (joint_fafb_banc_v1): whose threshold,
+        section thickness and 4 nm rule to start from (default: banc, as load_model)
+    start_weights : a local weights file for a released start model (e.g. before its release)
+    """
     from .model import DCVModel, load_model
 
     if start is None or (isinstance(start, str) and start.lower() in ("none", "scratch")):
+        if start_weights is not None:
+            raise ValueError("start_weights needs a start model (a name, 'fafb' or 'banc')")
         return None, None, "trained from scratch (start=None)"
     if isinstance(start, DCVModel):
         _check_finetunable(start)
@@ -295,14 +378,24 @@ def _load_start(start, device):
     if isinstance(start, str) and start in ("fafb", "banc"):
         entries = [e for e in finetunable_models() if start in entry_datasets(e)]
         newest = max(entries, key=lambda e: e["release_date"])
-        model = load_model(name=newest["name"], device=str(device))
+        model = load_model(name=newest["name"], dataset=start, weights=start_weights, device=str(device))
         return model, model.entry, f"you asked for the {start.upper()} model ({newest['name']})"
+    if isinstance(start, str) and start in _registry_names():
+        entry = next(e for e in load_registry()["models"] if e["name"] == start)
+        chosen = dataset or ("banc" if len(entry_datasets(entry)) > 1 else None)
+        model = _check_finetunable(
+            load_model(name=start, dataset=chosen, weights=start_weights, device=str(device))
+        )
+        return model, model.entry, f"you asked for {start}" + (f" ({chosen} settings)" if chosen else "")
     path = Path(start)
     if path.exists():
+        if start_weights is not None:
+            raise ValueError("start_weights is for a released model; a model folder carries its own")
         model = _check_finetunable(load_model(path, device=str(device)))
         return model, model.entry, f"the model in {path}"
     raise ValueError(
-        f"start must be 'auto', 'fafb', 'banc', None, a model folder or a DCVModel, not {start!r}"
+        f"start must be 'auto', 'fafb', 'banc', a registry name, None, a model folder or a DCVModel, "
+        f"not {start!r}"
     )
 
 
@@ -326,7 +419,9 @@ def choose_start(train_items, candidates, voxel_size_nm=None, device="cpu", batc
     results = []
     for model in candidates:
         volumes = [as_annotated_volume(i, voxel_size_nm, model.entry) for i in train_items]
-        score, metric, _ = _score(model.network, volumes, model.device, batch_size)
+        score, metric, _ = _score(
+            model.network, volumes, model.device, batch_size, backend=_Backend(model.entry), final=True
+        )
         thickness = float(np.median([v.voxel_size_nm[0] for v in volumes]))
         results.append((score, -abs(thickness - model.voxel_size_nm[0]), model, volumes, metric))
         _say(verbose, f"  zero-shot {metric} of {model.entry['name']} on your training data: {score:.3f}")
@@ -603,7 +698,13 @@ def _targets(volumes, start_model, settings, verbose):
         else:
             prob = None
             if start_model is not None:
-                prob = _predict(start_model["network"], v, start_model["device"], settings["predict_batch"])
+                prob = _predict(
+                    start_model["network"],
+                    v,
+                    start_model["device"],
+                    settings["predict_batch"],
+                    start_model.get("backend"),
+                )
             target, weight, label_info = pseudo_label(
                 v,
                 prob=prob,
@@ -624,16 +725,15 @@ def _targets(volumes, start_model, settings, verbose):
 
 
 # ---------------------------------------------------------------------------- the loop
-def _train(network, training_set, val_volumes, settings, device, verbose, log_rows, round_label):
-    """One training run; returns (best state, best score, best step, metric, stopped early)."""
-    rng = np.random.default_rng(settings["seed"])
-    generator = torch.Generator().manual_seed(settings["seed"])
+def _unet_stepper(network, settings, device):
+    """KMD's step (U-Net): returns step(training_set, rng, generator) -> (loss, lr)."""
     optimizer = torch.optim.AdamW(
-        network.parameters(), lr=settings["lr"], weight_decay=kmd_train.WEIGHT_DECAY
+        [p for p in network.parameters() if p.requires_grad],
+        lr=settings["lr"],
+        weight_decay=kmd_train.WEIGHT_DECAY,
     )
-    iterations = settings["iterations"]
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer, T_max=iterations, eta_min=kmd_train.LR_MIN
+        optimizer, T_max=settings["iterations"], eta_min=kmd_train.LR_MIN
     )
     use_amp = device.type == "cuda" and settings["amp"]
     scaler = None  # mixed precision only on CUDA; elsewhere plain fp32 steps (no autocast, no scaler)
@@ -644,16 +744,7 @@ def _train(network, training_set, val_volumes, settings, device, verbose, log_ro
             scaler = torch.cuda.amp.GradScaler()
     crop, loss_px, batch = settings["crop_px"], settings["loss_px"], settings["batch_size"]
 
-    best_state, best_score, best_step, metric = None, -math.inf, None, None
-    if val_volumes and settings["include_start"]:
-        best_score, metric, _ = _score(network, val_volumes, device, settings["predict_batch"])
-        best_state, best_step = copy.deepcopy(network.state_dict()), 0
-        _say(verbose, f"  [{round_label}] step 0 (start model): validation {metric} {best_score:.4f}")
-        log_rows.append(dict(round=round_label, step=0, loss="", lr="", val_score=best_score, metric=metric))
-    stale, stopped_early, started, running = 0, False, time.time(), []
-    validation_seconds = 0.0  # time spent validating, left out of the training-time column
-    network.train()
-    for step in range(1, iterations + 1):
+    def step(training_set, rng, generator):
         images, targets, weights = training_set.sample(rng, batch, crop)
         images = torch.from_numpy(images).to(device).float() / 255.0
         targets = torch.from_numpy(targets).to(device).float()
@@ -681,36 +772,94 @@ def _train(network, training_set, val_volumes, settings, device, verbose, log_ro
                 torch.nn.utils.clip_grad_norm_(network.parameters(), kmd_train.GRAD_CLIP)
             optimizer.step()
         scheduler.step()
-        running.append(float(loss.detach()))
+        return float(loss.detach()), scheduler.get_last_lr()[0]
+
+    return step
+
+
+def _nnunet_stepper(network, architecture, settings, device):
+    """nnU-Net's step (models.nnunet2d_train): returns step(training_set, rng, generator) -> (loss, lr)."""
+    trainer = nnunet2d_train.Trainer(
+        network, architecture, settings["lr"], settings["iterations"], device, amp=settings["amp"]
+    )
+    patch = (settings["crop_px"], settings["crop_px"])
+
+    def step(training_set, rng, generator):
+        images, labels = training_set.sample(rng, settings["batch_size"])
+        images = torch.from_numpy(images).to(device)
+        labels = torch.from_numpy(labels).to(device)
+        images, labels = nnunet2d_train.augment(images, labels, patch, rng, generator)
+        lr = trainer.lr * (1 - trainer.step_index / trainer.iterations) ** nnunet2d_train.POLY_EXPONENT
+        return trainer.step(images, labels), lr
+
+    return step
+
+
+def _train(
+    network, training_set, val_volumes, settings, device, verbose, log_rows, round_label, backend=None
+):
+    """One training run; returns (best state, best score, best step, metric, stopped early)."""
+    backend = backend or _Backend()
+    rng = np.random.default_rng(settings["seed"])
+    if backend.nnunet:
+        # noise is drawn on the training device; everything else from rng
+        generator = torch.Generator(device=device).manual_seed(settings["seed"])
+        step_fn = _nnunet_stepper(network, backend.entry["architecture"], settings, device)
+    else:
+        generator = torch.Generator().manual_seed(settings["seed"])
+        step_fn = _unet_stepper(network, settings, device)
+    iterations = settings["iterations"]
+
+    def score():
+        return _score(network, val_volumes, device, settings["predict_batch"], backend=backend, final=False)
+
+    best_state, best_score, best_step, metric = None, -math.inf, None, None
+    if val_volumes and settings["include_start"]:
+        best_score, metric, _ = score()
+        best_state, best_step = copy.deepcopy(network.state_dict()), 0
+        _say(verbose, f"  [{round_label}] step 0 (start model): validation {metric} {best_score:.4f}")
+        log_rows.append(dict(round=round_label, step=0, loss="", lr="", val_score=best_score, metric=metric))
+    stale, stopped_early, started, running = 0, False, time.time(), []
+    validation_seconds = 0.0  # time spent validating, left out of the training-time column
+    network.train()
+    for step in range(1, iterations + 1):
+        loss, lr = step_fn(training_set, rng, generator)
+        running.append(loss)
         validate_now = val_volumes and (step % settings["val_every"] == 0 or step == iterations)
         if step % max(1, settings["val_every"] // 4) == 0 or validate_now:
-            rate = step / max(time.time() - started, 1e-9)
+            rate = step / max(time.time() - started - validation_seconds, 1e-9)
             _say(
                 verbose,
                 f"  [{round_label}] step {step}/{iterations}  loss {np.mean(running):.4f}  "
-                f"lr {scheduler.get_last_lr()[0]:.2e}  {rate:.2f} steps/s",
+                f"lr {lr:.2e}  {rate:.2f} steps/s",
             )
         row = dict(
             round=round_label,
             step=step,
             loss=float(np.mean(running)),
-            lr=scheduler.get_last_lr()[0],
+            lr=lr,
             train_seconds=round(time.time() - started - validation_seconds, 2),
         )
         if validate_now:
             if device.type == "cuda":
                 torch.cuda.synchronize()
             validation_started = time.time()
-            score, metric, _ = _score(network, val_volumes, device, settings["predict_batch"])
+            score_now, metric, _ = score()
             validation_seconds += time.time() - validation_started
-            row.update(val_score=score, metric=metric)
-            better = score > best_score
+            row.update(val_score=score_now, metric=metric)
+            better = score_now > best_score
             _say(
                 verbose,
-                f"  [{round_label}] validation {metric} {score:.4f}" + ("  (best so far)" if better else ""),
+                f"  [{round_label}] validation {metric} {score_now:.4f}"
+                + ("  (best so far)" if better else ""),
             )
             if better:
-                best_state, best_score, best_step, stale = copy.deepcopy(network.state_dict()), score, step, 0
+                best_state, best_score, best_step, stale = (
+                    copy.deepcopy(network.state_dict()),
+                    score_now,
+                    step,
+                    0,
+                )
             else:
                 stale += 1
             if settings["early_stopping"] and stale >= settings["early_stopping"]:
@@ -721,6 +870,8 @@ def _train(network, training_set, val_volumes, settings, device, verbose, log_ro
             log_rows.append(row)
         if stopped_early:
             break
+    if backend.nnunet:
+        nnunet2d.set_deep_supervision(network, False)
     if best_state is None:  # no validation: keep the last weights
         best_state, best_step = copy.deepcopy(network.state_dict()), step
     seconds = time.time() - started
@@ -728,10 +879,10 @@ def _train(network, training_set, val_volumes, settings, device, verbose, log_ro
 
 
 # ---------------------------------------------------------------------------- reporting
-def _evaluate_on(network, volumes, device, batch_size, threshold, probs=None):
+def _evaluate_on(network, volumes, device, batch_size, threshold, probs=None, backend=None):
     """Pooled scores of one network on the validation volumes: the sweep table and the row
-    at `threshold`, plus voxel AP for painted volumes."""
-    probs = probs or [_predict(network, v, device, batch_size) for v in volumes]
+    at `threshold`, plus voxel AP for painted volumes (deployed inference)."""
+    probs = probs or [_predict(network, v, device, batch_size, backend, final=True) for v in volumes]
     out = {}
     painted = [(v, p) for v, p in zip(volumes, probs) if v.kind == "mask"]
     clicked = [(v, p) for v, p in zip(volumes, probs) if v.kind == "points"]
@@ -905,6 +1056,99 @@ def read_model_dir(path):
     return entry, json_path.parent / entry["weights"]["filename"]
 
 
+def _patch_sizes(entry, crop_px, loss_px):
+    """(crop_px, loss_px) for the start model's recipe, with the user's values checked."""
+    if _is_nnunet(entry):
+        patch = int(entry["inference"]["patch_size"][0])
+        crop = int(crop_px or patch)
+        divisor = int(np.prod(np.vstack(entry["architecture"]["arch_kwargs"]["strides"]), axis=0).max())
+        if crop % divisor:
+            raise ValueError(
+                f"crop_px (the nnU-Net training patch) must be a multiple of {divisor}, not {crop}"
+            )
+        if loss_px is not None and int(loss_px) != crop:
+            warn("loss_px applies to the U-Net (v2) models only; an nnU-Net learns from its whole patch")
+        return crop, crop
+    crop = int(crop_px or kmd_train.CROP_SIZE)
+    loss = int(loss_px or kmd_train.LOSS_SIZE)
+    if crop % 16 or loss > crop or (crop - loss) % 2:
+        raise ValueError("crop_px must be a multiple of 16 and loss_px <= crop_px with an even difference")
+    return crop, loss
+
+
+def _training_set(volumes, targets, weights, settings, nnunet):
+    """The sampler of training crops: nnU-Net cases or KMD's crops."""
+    if nnunet:
+        patch = (settings["crop_px"], settings["crop_px"])
+        return nnunet2d_train.CaseSet(volumes, targets, weights, patch, seed=settings["seed"])
+    return _TrainingSet(volumes, targets, weights, settings["crop_px"])
+
+
+def _n_parameters(network):
+    return int(sum(p.numel() for p in network.parameters()))
+
+
+def _freeze_encoder(network):
+    """Stop gradients into network.encoder (both architectures have one); returns the number of
+    frozen parameters."""
+    encoder = getattr(network, "encoder", None)
+    if encoder is None:
+        raise ValueError("freeze_encoder: this network has no encoder module")
+    n = 0
+    for parameter in encoder.parameters():
+        parameter.requires_grad_(False)
+        n += parameter.numel()
+    return n
+
+
+def _weights_sha256(start_model, start_entry):
+    """sha256 of the weights file the start model was loaded from (the registry's if unknown)."""
+    path = getattr(start_model, "weights_path", None)
+    if path is not None and Path(path).exists():
+        return sha256_file(path)
+    return start_entry.get("weights", {}).get("sha256")
+
+
+def _recipe_record(settings, metric, nnunet):
+    """The training recipe as stored in dcvdetect_model.json."""
+    record = {k: v for k, v in settings.items() if k not in ("predict_batch", "include_start")}
+    if nnunet:
+        record.update(
+            loss="nnU-Net DC_and_CE_loss: soft Dice (batch Dice, no background) + cross-entropy, "
+            "ignore label 2, over the deep-supervision outputs weighted 1, 1/2, 1/4 ... (coarsest 0)",
+            optimizer=f"SGD, Nesterov momentum {nnunet2d_train.MOMENTUM}, weight decay "
+            f"{nnunet2d_train.WEIGHT_DECAY:g}",
+            schedule=f"poly (exponent {nnunet2d_train.POLY_EXPONENT}) to 0 over "
+            f"{settings['iterations']} steps",
+            grad_clip=nnunet2d_train.GRAD_CLIP,
+            augmentation=nnunet2d_train.AUGMENTATION,
+            oversample_foreground=nnunet2d_train.OVERSAMPLE_FOREGROUND,
+            selection=metric,
+            z_context=3,
+            sources=dict(
+                nnunet2d_train.RECIPE_SOURCES,
+                **{
+                    "fine-tune iterations / validation interval / lr": "dcvdetect, measured: "
+                    "docs/benchmarks/finetune_nnunet_sweep.csv (tools/finetune_sweep.py)",
+                    "checkpoint selection / threshold / replay / point labels": "dcvdetect, as for the U-Net",
+                },
+            ),
+            framework="nnU-Net v2.5.1 recipe, re-implemented in dcvdetect.models.nnunet2d_train",
+        )
+        return record
+    record.update(
+        loss="masked_focal_dice_loss (KMD train/utils_v2.py), focal 1.0 / gamma 2, Dice 0.5",
+        optimizer=f"AdamW, weight decay {kmd_train.WEIGHT_DECAY:g}",
+        schedule=f"cosine to {kmd_train.LR_MIN:g} over {settings['iterations']} steps",
+        grad_clip=kmd_train.GRAD_CLIP,
+        selection=metric,
+        z_context=kmd_train.Z_CONTEXT,
+        sources=RECIPE_SOURCES,
+        upstream=_upstream_commit(),
+    )
+    return record
+
+
 # ---------------------------------------------------------------------------- the API
 def finetune(
     train,
@@ -926,13 +1170,17 @@ def finetune(
     disk_diameter_nm=DISK_DIAMETER_NM,
     relabel=False,
     gt_min_diameter_nm=GT_MIN_DIAMETER_NM,
-    crop_px=kmd_train.CROP_SIZE,
-    loss_px=kmd_train.LOSS_SIZE,
+    crop_px=None,
+    loss_px=None,
     amp=True,
     num_workers=None,
     name=None,
     dry_run=False,
     verbose=True,
+    dataset=None,
+    start_weights=None,
+    freeze_encoder=False,
+    val_tta=False,
 ):
     """Fine-tune a DCV model on your annotated EM (or train one from scratch).
 
@@ -944,13 +1192,15 @@ def finetune(
     val : the same, held out for checkpoint choice, threshold and the report; default: whole
         volumes split off train (val_fraction), never sections of a training volume
     start : 'auto' (default: each released model is scored, unchanged, on your training
-        data and the best is used; it says which and why), 'fafb', 'banc', a fine-tuned
-        model folder, a DCVModel, or None (from scratch)
+        data and the best is used; it says which and why), 'fafb' or 'banc' (the newest
+        released model for that dataset: joint_fafb_banc_v1), a registry name
+        ('dcv-banc-v2', 'joint_fafb_banc_v1-cvf0'), a fine-tuned model folder, a DCVModel, or
+        None (a U-Net from scratch)
     out_dir : folder for the model (created; an existing model there is replaced)
     voxel_size_nm : (z, y, x) nm, for volumes that do not give their own
-    iterations : gradient steps (default 2000 when fine-tuning, measured; KMD's 24,000 from
-        scratch)
-    val_every : steps between validations (default 200; 1,200 from scratch)
+    iterations : gradient steps (defaults measured: U-Net 2000, nnU-Net 1000 when
+        fine-tuning; KMD's 24,000 from scratch)
+    val_every : steps between validations (U-Net 200, nnU-Net 100; 1,200 from scratch)
     early_stopping : stop after this many validations without improvement (default 6,
         measured; None: never)
     threshold : the new model's threshold. 'retune' (default): the best object F1 on the
@@ -963,8 +1213,10 @@ def finetune(
         volumes. They are fetched from GCS (dcvdetect[gcs] and Google credentials; without
         them a warning says replay is off) and never used for validation
     replay_fraction : share of each batch drawn from the replayed cutouts (default 0.25)
-    lr : learning rate (default 1e-4 when fine-tuning, measured; KMD's 1e-3 from scratch)
-    batch_size : crops per step (default 16 on a GPU, KMD's; 4 on CPU)
+    lr : learning rate (defaults measured: U-Net 1e-4 (AdamW), nnU-Net 1e-3 (SGD, nnU-Net's
+        own from-scratch rate is 1e-2); KMD's 1e-3 from scratch)
+    batch_size : crops per step (U-Net: 16 on a GPU, KMD's, 4 on CPU; nnU-Net: 12 on a GPU,
+        its plans', 2 on CPU)
     device : 'cuda', 'cpu', 'mps' (default CUDA when present)
     seed : random seed (KMD's 42)
     val_fraction : share of volumes held out when val is not given
@@ -973,12 +1225,22 @@ def finetune(
         train once more from it
     gt_min_diameter_nm : painted DCVs narrower than this become background (50, the ground
         truth's floor; None keeps all)
-    crop_px, loss_px : input crop and its supervised centre, px (KMD's 320 and 256)
-    amp : mixed precision on CUDA
+    crop_px, loss_px : U-Net: input crop and its supervised centre, px (KMD's 320 and 256).
+        nnU-Net: crop_px is the training patch (default the model's 512, a multiple of 128) and
+        the whole patch is supervised (loss_px does not apply)
+    amp : mixed precision on CUDA (training; nnU-Net: also checkpoint validation)
     num_workers : CPU threads for torch
     name : the new model's name (default from the start model and the date)
     dry_run : check the inputs and return the plan without training
     verbose : progress on stderr
+    dataset : 'fafb' or 'banc', for a start model that serves several datasets
+        (joint_fafb_banc_v1): whose threshold, section thickness and 4 nm -> 8 nm rule to start
+        from (default: start='fafb' / 'banc' sets it, else 'banc', as load_model)
+    start_weights : a local weights file for the start model named by start ('fafb', 'banc' or
+        a registry name), instead of the cache or a download (sha256-checked, warns on mismatch)
+    freeze_encoder : train the decoder only (the encoder's weights stay the start model's)
+    val_tta : nnU-Net only: mirroring test-time augmentation in checkpoint validation (default
+        off, 4x faster; the report and the saved model always use it, as deployed)
 
     Returns
     -------
@@ -993,8 +1255,6 @@ def finetune(
     """
     from .model import DCVModel
 
-    if crop_px % 16 or loss_px > crop_px or (crop_px - loss_px) % 2:
-        raise ValueError("crop_px must be a multiple of 16 and loss_px <= crop_px with an even difference")
     device = _device(device)
     if num_workers:
         torch.set_num_threads(int(num_workers))
@@ -1003,11 +1263,19 @@ def finetune(
     val_items = None if val is None else (list(val) if isinstance(val, (list, tuple)) else [val])
     if not train_items:
         raise ValueError("train is empty")
+    if dataset not in (None, "fafb", "banc"):
+        raise ValueError(f"dataset must be 'fafb' or 'banc', not {dataset!r}")
+    if isinstance(start, str) and start in ("fafb", "banc"):
+        if dataset not in (None, start):
+            raise ValueError(f"start={start!r} with dataset={dataset!r}: give one of them")
+        dataset = start
     predict_batch = 4 if device.type == "cuda" else 1
 
     # ---- start model and volumes
     start_scores = None
     if isinstance(start, str) and start == "auto":
+        if start_weights is not None:
+            raise ValueError("start_weights needs one start model: start='fafb', 'banc' or a registry name")
         if dry_run:
             start_model, start_entry = None, None
             reason = "start='auto': each released model would be scored zero-shot on the training volumes"
@@ -1018,7 +1286,14 @@ def finetune(
                 try:
                     from .model import load_model
 
-                    candidates.append(load_model(name=entry["name"], device=str(device)))
+                    several = len(entry_datasets(entry)) > 1
+                    candidates.append(
+                        load_model(
+                            name=entry["name"],
+                            dataset=(dataset or "banc") if several else None,
+                            device=str(device),
+                        )
+                    )
                 except Exception as error:  # noqa: BLE001 -- offline, no token: say so and go on
                     warn(f"start='auto': could not load {entry['name']} ({error}); it is not considered")
             if not candidates:
@@ -1031,7 +1306,7 @@ def finetune(
             )
             start_entry = start_model.entry
     else:
-        start_model, start_entry, reason = _load_start(start, device)
+        start_model, start_entry, reason = _load_start(start, device, dataset, start_weights)
         train_volumes = [as_annotated_volume(i, voxel_size_nm, start_entry) for i in train_items]
     if val_items is not None:
         val_volumes = [as_annotated_volume(i, voxel_size_nm, start_entry) for i in val_items]
@@ -1071,12 +1346,24 @@ def finetune(
     ]
 
     from_scratch = start_model is None and not (isinstance(start, str) and start == "auto" and dry_run)
+    nnunet = _is_nnunet(start_entry)
+    crop_px, loss_px = _patch_sizes(start_entry, crop_px, loss_px)
+    if nnunet:
+        default_iterations, default_val_every = NNUNET_FINETUNE_ITERATIONS, NNUNET_FINETUNE_VAL_EVERY
+        default_lr = NNUNET_FINETUNE_LR
+        default_batch = NNUNET_GPU_BATCH_SIZE if device.type == "cuda" else NNUNET_CPU_BATCH_SIZE
+    else:
+        default_iterations = kmd_train.MAX_STEPS if from_scratch else FINETUNE_ITERATIONS
+        default_val_every = kmd_train.VAL_EVERY_STEPS if from_scratch else FINETUNE_VAL_EVERY
+        default_lr = kmd_train.LR if from_scratch else FINETUNE_LR
+        default_batch = kmd_train.BATCH_SIZE if device.type == "cuda" else CPU_BATCH_SIZE
     settings = dict(
-        iterations=int(iterations or (kmd_train.MAX_STEPS if from_scratch else FINETUNE_ITERATIONS)),
-        val_every=int(val_every or (kmd_train.VAL_EVERY_STEPS if from_scratch else FINETUNE_VAL_EVERY)),
+        architecture="nnUNet2D" if nnunet else "UNet",
+        iterations=int(iterations or default_iterations),
+        val_every=int(val_every or default_val_every),
         early_stopping=early_stopping or None,
-        lr=float(lr or (kmd_train.LR if from_scratch else FINETUNE_LR)),
-        batch_size=int(batch_size or (kmd_train.BATCH_SIZE if device.type == "cuda" else CPU_BATCH_SIZE)),
+        lr=float(lr or default_lr),
+        batch_size=int(batch_size or default_batch),
         seed=int(seed),
         crop_px=int(crop_px),
         loss_px=int(loss_px),
@@ -1090,7 +1377,12 @@ def finetune(
         predict_batch=predict_batch,
         include_start=start_model is not None,
         device=str(device),
+        freeze_encoder=bool(freeze_encoder),
     )
+    if nnunet:
+        settings["val_tta"] = bool(val_tta)
+    elif val_tta:
+        warn("val_tta applies to the nnU-Net models only; the U-Net (v2) models ignore it")
     plan = dict(
         start=start_entry["name"] if start_entry else None,
         start_reason=reason,
@@ -1108,8 +1400,8 @@ def finetune(
                 _say(True, f"  {label:8s} {v!r}")
         _say(
             True,
-            f"settings: {settings['iterations']} steps, batch {settings['batch_size']}, "
-            f"lr {settings['lr']:g}, "
+            f"settings ({'nnU-Net' if nnunet else 'U-Net'} recipe): {settings['iterations']} steps, "
+            f"batch {settings['batch_size']}, lr {settings['lr']:g}, "
             f"validation every {settings['val_every']}, early stopping {settings['early_stopping']}, "
             f"threshold {settings['threshold']}, device {device}"
             + (" (mixed precision)" if device.type == "cuda" and amp else ""),
@@ -1129,6 +1421,7 @@ def finetune(
         return plan
 
     # ---- network
+    backend = _Backend(start_entry, val_tta=val_tta, amp=amp)
     if start_model is not None:
         network = copy.deepcopy(start_model.network).to(device)
         architecture = dict(start_entry["architecture"])
@@ -1144,8 +1437,19 @@ def finetune(
             "initial_features": 16,
         }
         architecture["parameters"] = int(sum(p.numel() for p in network.parameters()))
+    if freeze_encoder:
+        n_frozen = _freeze_encoder(network)
+        _say(
+            verbose,
+            f"  encoder frozen: {n_frozen} of {_n_parameters(network)} parameters stay the start model's",
+        )
     start_info = (
-        {"network": start_model.network, "device": start_model.device, "threshold": start_model.threshold}
+        {
+            "network": start_model.network,
+            "device": start_model.device,
+            "threshold": start_model.threshold,
+            "backend": _Backend(start_entry),
+        }
         if start_model is not None
         else None
     )
@@ -1170,12 +1474,12 @@ def finetune(
             replay_targets, replay_weights, replay_info = _targets(
                 replay_volumes, start_info, settings, verbose
             )
-            replay_set = _TrainingSet(replay_volumes, replay_targets, replay_weights, settings["crop_px"])
+            replay_set = _training_set(replay_volumes, replay_targets, replay_weights, settings, nnunet)
         else:
             settings["replay_fraction"] = 0.0
 
     def training_data(targets, weights):
-        own = _TrainingSet(train_volumes, targets, weights, settings["crop_px"])
+        own = _training_set(train_volumes, targets, weights, settings, nnunet)
         return _MixedSet(own, replay_set, settings["replay_fraction"]) if replay_set is not None else own
 
     replay_record = dict(
@@ -1187,7 +1491,7 @@ def finetune(
     )
     training_set = training_data(targets, weights)
     state, best_score, best_step, metric, stopped, steps_run, seconds = _train(
-        network, training_set, val_volumes, settings, device, verbose, log_rows, "1"
+        network, training_set, val_volumes, settings, device, verbose, log_rows, "1", backend
     )
     start_score = log_rows[0]["val_score"] if log_rows and log_rows[0]["step"] == 0 else None
     rounds.append(
@@ -1196,7 +1500,12 @@ def finetune(
     network.load_state_dict(state)
     if settings["relabel"] and any(v.kind == "points" for v in train_volumes):
         _say(verbose, "labelling the clicks again with the fine-tuned model (relabel=True):")
-        relabel_info = {"network": network, "device": device, "threshold": start_threshold}
+        relabel_info = {
+            "network": network,
+            "device": device,
+            "threshold": start_threshold,
+            "backend": backend,
+        }
         targets, weights, target_info = _targets(train_volumes, relabel_info, settings, verbose)
         training_set = training_data(targets, weights)
         state2, score2, step2, metric, stopped2, steps2, seconds2 = _train(
@@ -1208,6 +1517,7 @@ def finetune(
             verbose,
             log_rows,
             "2",
+            backend,
         )
         rounds.append(dict(round=2, best_step=step2, best_score=score2, steps_run=steps2, seconds=seconds2))
         network.load_state_dict(state2)
@@ -1221,7 +1531,7 @@ def finetune(
 
     # ---- threshold and report
     report_volumes = val_volumes if val_volumes else train_volumes
-    after, _ = _evaluate_on(network, report_volumes, device, predict_batch, start_threshold)
+    after, _ = _evaluate_on(network, report_volumes, device, predict_batch, start_threshold, backend=backend)
     if threshold_rule == "fixed":
         new_threshold, why = threshold_value, f"set by you (threshold={threshold_value:g})"
     elif threshold_rule == "keep":
@@ -1268,7 +1578,12 @@ def finetune(
     )
     if start_model is not None:
         before, _ = _evaluate_on(
-            start_model.network, report_volumes, start_model.device, predict_batch, start_threshold
+            start_model.network,
+            report_volumes,
+            start_model.device,
+            predict_batch,
+            start_threshold,
+            backend=_Backend(start_entry),
         )
         report["start"] = dict(
             model=start_entry["name"],
@@ -1291,7 +1606,8 @@ def finetune(
         parent = dict(
             name=start_entry["name"],
             version=start_entry.get("version"),
-            weights_sha256=start_entry["weights"]["sha256"],
+            dataset=start_entry.get("dataset"),
+            weights_sha256=_weights_sha256(start_model, start_entry),
             role=start_entry.get("role"),
         )
     entry = dict(
@@ -1324,17 +1640,7 @@ def finetune(
         postprocess=postprocess,
         parent=parent,
         training=dict(
-            recipe=dict(
-                {k: v for k, v in settings.items() if k not in ("predict_batch", "include_start")},
-                loss="masked_focal_dice_loss (KMD train/utils_v2.py), focal 1.0 / gamma 2, Dice 0.5",
-                optimizer=f"AdamW, weight decay {kmd_train.WEIGHT_DECAY:g}",
-                schedule=f"cosine to {kmd_train.LR_MIN:g} over {settings['iterations']} steps",
-                grad_clip=kmd_train.GRAD_CLIP,
-                selection=metric,
-                z_context=kmd_train.Z_CONTEXT,
-                sources=RECIPE_SOURCES,
-                upstream=_upstream_commit(),
-            ),
+            recipe=_recipe_record(settings, metric, nnunet),
             start_reason=reason,
             start_zero_shot_scores=start_scores,
             volumes=dict(train=[v.summary() for v in train_volumes], val=[v.summary() for v in val_volumes]),
@@ -1370,7 +1676,7 @@ def finetune(
     if verbose:
         _say(True, format_report(report))
         _say(True, f"wrote {out_dir} (load it with dcvdetect.load_model({str(out_dir)!r}))")
-    return FineTuneResult(model, out_dir, report, plan)
+    return FineTuneResult(model, out_dir, report, plan, start_model)
 
 
 def _upstream_commit():

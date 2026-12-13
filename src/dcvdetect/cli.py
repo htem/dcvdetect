@@ -246,8 +246,21 @@ def parse_args(argv=None):
     p.add_argument(
         "--start",
         default="auto",
-        help="auto (default: the released model that does best on your data), fafb, banc, none, "
-        "or a model folder",
+        help="auto (default: the released model that does best on your data), fafb or banc (the "
+        "newest model for that dataset, joint_fafb_banc_v1), a registry name (dcv-banc-v2, "
+        "joint_fafb_banc_v1-cvf0, ...), none, or a model folder",
+    )
+    p.add_argument(
+        "--dataset",
+        choices=["fafb", "banc"],
+        default=None,
+        help="for a start model that serves both datasets (joint_fafb_banc_v1): whose threshold, "
+        "section thickness and 4 nm rule to start from (default banc)",
+    )
+    p.add_argument(
+        "--start-weights",
+        default=None,
+        help="a local weights file for the start model named by --start (sha256-checked)",
     )
     p.add_argument("--out-dir", required=True, help="folder for the fine-tuned model")
     from .parameters import FINETUNE_PARAMETERS
@@ -620,6 +633,8 @@ def cmd_finetune(args):
         train,
         val=val,
         start=start,
+        dataset=args.dataset,
+        start_weights=args.start_weights,
         out_dir=args.out_dir,
         voxel_size_nm=args.voxel_size,
         device=args.device,

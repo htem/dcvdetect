@@ -25,7 +25,8 @@ What the labels are (read before trusting a number):
   - Human labels exist only for the SHL55 patches (5 x 31 x 31 voxels each).
 
 python examples/finetune_hydra.py --start auto --out-dir hydra_ft          # a GPU: minutes
-python examples/finetune_hydra.py --start fafb --out-dir hydra_ft_fafb --vesiclepy
+python examples/finetune_hydra.py --start dcv-fafb-v2 --out-dir hydra_ft_fafb --vesiclepy
+python examples/finetune_hydra.py --start joint_fafb_banc_v1 --out-dir hydra_ft_joint
 python examples/finetune_hydra.py --zero-shot-only                          # no training
 
 Writes into --out-dir: the model folder, hydra_scores.csv (7-13 test half and SHL55, before
@@ -174,7 +175,23 @@ def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--start", default="auto", help="auto (default), fafb or banc")
+    parser.add_argument(
+        "--start",
+        default="auto",
+        help="auto (default), fafb or banc (joint_fafb_banc_v1 since dcvdetect 2.0), or a registry "
+        "name: dcv-fafb-v2, dcv-banc-v2, joint_fafb_banc_v1, joint_fafb_banc_v1-cvf0",
+    )
+    parser.add_argument("--start-weights", default=None, help="local weights file of the start model")
+    parser.add_argument(
+        "--dataset", default=None, help="fafb or banc: settings of a model that serves both (default banc)"
+    )
+    parser.add_argument(
+        "--lr",
+        type=float,
+        default=None,
+        help="learning rate (default: 1e-3 for a U-Net start model, as the documented v2 runs; "
+        "finetune's default for an nnU-Net)",
+    )
     parser.add_argument("--out-dir", default="hydra_ft")
     parser.add_argument("--cache", default=None, help="download folder (default: dcvdetect's cache)")
     parser.add_argument("--iterations", type=int, default=None, help="default: dcvdetect's (2000)")
@@ -272,26 +289,34 @@ def main():
             name="hydra_7-13_val",
         )
         began = time.time()
+        lr = args.lr
+        if lr is None and _start_is_unet(args.start):
+            # The documented v2 numbers were made at lr 1e-3, the default before the
+            # learning-curve sweep set 1e-4; pinned so this script reproduces them.
+            lr = 1e-3
         result = dcvdetect.finetune(
             [train],
             val=[val],
             start=args.start,
+            start_weights=args.start_weights,
+            dataset=args.dataset,
             out_dir=out / "model",
             iterations=args.iterations,
             val_every=args.val_every,
-            # The documented numbers were made at lr 1e-3, the default before the
-            # learning-curve sweep set 1e-4; pinned so this script reproduces them.
-            lr=1e-3,
+            lr=lr,
             device=args.device,
         )
         timing = dict(wall_seconds=round(time.time() - began, 1), **_training_record(out / "model"))
         start_name = result.report["start"]["model"]
-        models[start_name] = dcvdetect.load_model(start_name.split("-")[1], device=args.device)
+        models[start_name] = result.start_model
         models["fine-tuned from " + start_name] = result.model
-    else:
-        for dataset in ("fafb", "banc"):
-            m = dcvdetect.load_model(dataset, device=args.device)
+    elif args.start == "auto":
+        for name in ("dcv-fafb-v2", "dcv-banc-v2"):
+            m = dcvdetect.load_model(name=name, device=args.device)
             models[m.entry["name"]] = m
+    else:
+        m = _load_start(args)
+        models[m.entry["name"]] = m
 
     # ---- score: the test half of 7-13, and SHL55
     rows, coverage_rows, probs = [], [], {}
@@ -381,6 +406,26 @@ def main():
     if timing:
         print(f"timing: {timing}")
     overlay(em_test, objects_test, classes, probs, out / "hydra_overlay.png")
+
+
+def _start_is_unet(start):
+    """True when --start names a U-Net (v2) model."""
+    from dcvdetect.registry import load_registry
+
+    entries = {e["name"]: e for e in load_registry()["models"]}
+    return start in entries and entries[start].get("architecture", {}).get("class", "UNet") == "UNet"
+
+
+def _load_start(args):
+    """The model --start names, for --zero-shot-only."""
+    name = args.start
+    if name in ("fafb", "banc"):
+        return dcvdetect.load_model(dataset=name, weights=args.start_weights, device=args.device)
+    from dcvdetect.registry import entry_datasets, load_registry
+
+    entry = next(e for e in load_registry()["models"] if e["name"] == name)
+    dataset = (args.dataset or "banc") if len(entry_datasets(entry)) > 1 else None
+    return dcvdetect.load_model(name=name, dataset=dataset, weights=args.start_weights, device=args.device)
 
 
 def _training_record(model_dir):
