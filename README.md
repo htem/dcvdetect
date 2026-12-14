@@ -41,12 +41,14 @@ them). A GPU is much faster; a CPU works. For a GPU build of torch, or developme
 
 ## Quick start
 
+The default detector is **`joint_fafb_banc_v1`**: one nnU-Net 2D model for FAFB and BANC, where
+`dataset=` (`--dataset`) picks its settings for that connectome (threshold and section thickness).
 On your own EM (a zarr array here; numpy, TIFF, HDF5, N5 and CloudVolume work the same way):
 
 ```python
 import dcvdetect
 
-model = dcvdetect.load_model("banc")  # or "fafb": the same model with FAFB settings
+model = dcvdetect.load_model(name="joint_fafb_banc_v1", dataset="banc")  # or dataset="fafb"
 prob, dcvs = model.detect("my_em.zarr/raw", voxel_size_nm=(45, 8, 8), metrics=True)
 dcvs.table.to_csv("dcvs.csv")  # one row per DCV
 ```
@@ -59,14 +61,18 @@ dcvdetect preview my_em.zarr/raw --voxel-size 45 8 8 --out check.png  # the inpu
 dcvdetect detect  my_em.zarr/raw --voxel-size 45 8 8 --output run.zarr --metrics
 ```
 
+These use `joint_fafb_banc_v1` with its BANC settings (`--dataset fafb` for FAFB-like EM). To reproduce
+the preprint's DCV tables, name a v2 model instead: `load_model(name="dcv-banc-v2")` or
+`--model-name dcv-banc-v2`.
+
 `detect` writes the probability map, one label per DCV, `dcvs.csv` (one row per DCV) and
 `dcvdetect.json` (every setting, for reproducibility). A long run resumes after an interruption.
 The columns and files are listed in the [reference](docs/reference.md#outputs). A worked run on
 public BANC EM from BossDB, treated as if it were your own data, is in
 [docs/walkthrough.md](docs/walkthrough.md).
 
-A self-contained check of the install (the "reprex"): one BANC ground-truth cutout, the default
-model, and its precision and recall. It needs `dcvdetect[gcs]` and Google credentials for the
+A self-contained check of the install (the "reprex"): one BANC ground-truth cutout,
+`joint_fafb_banc_v1`, and its precision and recall. It needs `dcvdetect[gcs]` and Google credentials for the
 ground truth. The model was trained on this cutout, so this checks the install, not the accuracy.
 
 ```python
@@ -74,7 +80,7 @@ import dcvdetect
 
 path = dcvdetect.fetch_cutout("bancdcvsoma000")  # a BANC soma cutout (needs Google credentials)
 cutout = dcvdetect.load_cutout(path, "banc")  # EM, painted DCVs, soma mask
-model = dcvdetect.load_model("banc")  # the default model, BANC settings; downloads once
+model = dcvdetect.load_model(name="joint_fafb_banc_v1", dataset="banc")  # downloads once
 prob = model.predict(cutout["em"], voxel_size_nm=cutout["voxel_size_nm"])
 score = dcvdetect.evaluate(prob, cutout["labels"], mask=cutout["mask"], thresholds=[model.threshold])
 for name in ["voxel_precision", "voxel_recall", "object_precision", "object_recall"]:
