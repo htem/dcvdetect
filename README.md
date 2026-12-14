@@ -169,12 +169,25 @@ bancdcvsoma004: at 0.6 voxel P 0.7809 R 0.8166, object P 0.8081 R 0.9524, 84 pai
 
 ## Models
 
-| model | for | cross-validated object P / R / F1 (one-to-one, IoU >= 0.25) |
-|---|---|---|
-| `joint_fafb_banc_v1` (default) | FAFB (`load_model("fafb")`, threshold 0.4) and BANC (`load_model("banc")`, 0.6) | FAFB 0.89 / 0.88 / 0.89; BANC 0.77 / 0.80 / 0.78 |
-| `dcv-fafb-v2` | the preprint's FAFB tables (`load_model(name="dcv-fafb-v2")`) | 0.83 / 0.87 / 0.85 |
-| `dcv-banc-v2` | the preprint's BANC tables (`load_model(name="dcv-banc-v2")`) | 0.70 / 0.81 / 0.75 |
-| `vesiclepy` (third party) | comparison: VesiclePy, trained on *Hydra* (`load_model(model="vesiclepy")`) | not trained on fly |
+The advance over the preprint's detectors is the training framework, not new data. The default,
+`joint_fafb_banc_v1`, is trained with **nnU-Net** ([Isensee et al. 2021](https://doi.org/10.1038/s41592-020-01008-z)),
+which configures a U-Net from the data itself (patch size, depth, normalization, augmentation and
+training schedule) and needs no hand tuning. On the same painted cutouts and the same
+cross-validation folds it beats the hand-built v2 U-Nets by about 0.04 object F1 on both connectomes,
+mostly by finding pale, low-contrast DCVs and drawing fewer false objects, and one model now serves
+FAFB and BANC with no loss against a model per connectome. dcvdetect runs the trained network
+natively, without installing nnU-Net.
+
+| model | architecture | for | cross-validated object P / R / F1 (one-to-one, IoU >= 0.25) |
+|---|---|---|---|
+| `joint_fafb_banc_v1` (default) | nnU-Net 2D: U-Net, 8 stages (32-512 features), instance norm, 46 M parameters; 3 sections at 8 nm in as channels, 512 px patches, mirror averaging | FAFB (`load_model("fafb")`, threshold 0.4) and BANC (`load_model("banc")`, 0.6) | FAFB 0.89 / 0.88 / 0.89; BANC 0.77 / 0.80 / 0.78 |
+| `dcv-fafb-v2` | 2.5D U-Net, depth 4, 16 features, batch norm, 2 M parameters; 3 sections in | the preprint's FAFB tables (`load_model(name="dcv-fafb-v2")`) | 0.83 / 0.87 / 0.85 |
+| `dcv-banc-v2` | as `dcv-fafb-v2` | the preprint's BANC tables (`load_model(name="dcv-banc-v2")`) | 0.70 / 0.81 / 0.75 |
+| `vesiclepy` (third party) | VesiclePy's 3D network | comparison: VesiclePy, trained on *Hydra* (`load_model(model="vesiclepy")`) | not trained on fly |
+
+Both detectors predict a DCV probability for the center section from it and its two neighbours; the
+same instance step (seeded watershed, stitching across sections, a 50 nm size floor) then turns the
+probability map into DCVs.
 
 For other fly EM, start with the dataset whose staining yours resembles and check with
 `dcvdetect preview` and `dcvdetect evaluate` on a few painted sections; for other species, expect
