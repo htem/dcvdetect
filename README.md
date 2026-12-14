@@ -94,6 +94,83 @@ object_precision: 0.8750
 object_recall: 0.9187
 ```
 
+## Measuring DCVs
+
+`metrics=True` (`--metrics`) measures every DCV with the code and column names of the preprint's
+DCV tables: size, shape, the model's confidence, EM intensity and contrast, and the appearance of
+the dense core, membrane and surround. The measurements are per **2D section**
+(`dcv_sections.csv`, one row per section of each DCV); `is_rep_subpixel` marks one row per DCV,
+its largest section, so **count and summarize DCVs on those rows**.
+
+```python
+import dcvdetect
+
+model = dcvdetect.load_model(name="joint_fafb_banc_v1", dataset="banc")
+cells = "my_cells.zarr/ids"  # optional: a cell-id volume like the EM
+prob, dcvs = model.detect("my_em.zarr/raw", voxel_size_nm=(45, 8, 8), metrics=True, segmentation=cells)
+sections = dcvs.metrics.to_pandas()  # dcv_sections.csv (pandas: dcvdetect[metrics])
+one_per_dcv = sections[sections.is_rep_subpixel].merge(
+    dcvs.table.to_pandas()[["group_id", "segment_id", "volume_nm3"]], on="group_id"
+)
+one_per_dcv["diameter_nm"] = one_per_dcv.equivalent_diameter_area * 8  # 8 nm px to nm
+per_cell = one_per_dcv.groupby("segment_id").agg(
+    n_dcvs=("group_id", "size"),
+    median_diameter_nm=("diameter_nm", "median"),
+    dcv_volume_nm3=("volume_nm3", "sum"),
+)
+```
+
+```bash
+dcvdetect detect my_em.zarr/raw --voxel-size 45 8 8 --output run.zarr --metrics \
+    --segmentation my_cells.zarr/ids   # writes run.zarr/dcvs.csv and run.zarr/dcv_sections.csv
+```
+
+`model.measure(em, prob)` measures a probability map you already have. `segment_id` (in
+`dcvs.csv`) is the cell holding most of each DCV's voxels. dcvdetect does not measure cells, so a
+DCV density (DCV volume per cell volume) is `dcv_volume_nm3` over the cell's
+volume from your own segmentation.
+
+<p align="center"><img src="docs/metrics_exemplar.png" width="880" alt="One BANC DCV: its outline, axes, intensity regions, distance regions and radial profile, labelled with the columns they produce"><br>
+<em>One DCV from public BANC EM (BossDB voxel z 2029, y 15255, x 34308), detected and measured by
+<code>joint_fafb_banc_v1</code>; every number is that DCV's value in <code>dcv_sections.csv</code>.
+<b>a</b> The sub-pixel outline (white; the probability's 0.6 iso-line, BANC's threshold), the
+binary mask (dotted), the circle of the same area and the moment ellipse with its axes.
+<b>b</b> The binary core, shell and ring of the intensity columns. <b>c</b> The regions of the
+<code>cal_</code> columns, by distance to the outline, and the 16-48 nm cytoplasm band of
+<code>cyto_ref</code>. <b>d</b> The radial profile across the edge, over <code>cyto_ref</code>.
+This DCV's darkest point is its core, so <code>membrane_thickness_nm</code> is NaN, as for many
+dense-cored DCVs. The DCV was chosen by a fixed rule for a typical dense-cored DCV (above-median
+area, a ring lighter than the vesicle, a core darker than its shell and clearly darker than its
+ring, roughly round; then the median-size candidate), stated in
+<code>tools/make_metrics_figure.py</code>, which made the figure.</em></p>
+
+The columns used most (all of them, with exact definitions, are in the
+[reference](docs/reference.md#metrics)). Lengths are in **8 nm px** and areas in **8 nm px²**
+unless the name ends in `_nm`; grey values are the EM's, 0-255.
+
+| column | what it measures | unit |
+|---|---|---|
+| `group_id`, `z` | the DCV (as in `dcvs.csv`) and the section | - |
+| `global_x_nm`, `global_y_nm`, `global_z_nm` | the section's centroid in your volume | nm |
+| `is_rep_subpixel` | the DCV's largest section: one row per DCV | bool |
+| `area`, `equivalent_diameter_area` | area inside the sub-pixel outline (the probability's iso-line at the model threshold); the diameter of the circle of that area | px², px |
+| `major_axis_length`, `minor_axis_length`, `eccentricity` | the ellipse with the outline's second moments: its axes, and 0 (circle) to 1 (elongated) | px, px, 0-1 |
+| `solidity` | area / convex-hull area | 0-1 |
+| `prob_mean`, `prob_max` | the model's probability over the section | 0-1 |
+| `mean_intensity` | EM mean inside the binary mask | 0-255 |
+| `core_mean_intensity`, `shell_mean_intensity`, `ring_mean_intensity` | EM mean in the mask eroded 16 nm, the rest of the mask, and a 32 nm ring outside it | 0-255 |
+| `contrast_mean` | ring mean - mask mean: positive when the DCV is darker than its surround | 0-255 |
+| `cyto_ref` | the local cytoplasm: median grey value 16-48 nm outside the outline | 0-255 |
+| `cal_core`, `cal_ring` | mean 16 nm or more inside the outline, and 0-16 nm outside it, over `cyto_ref` (below 1 = darker) | ratio |
+| `dense_ratio` | `cal_core` / `cal_ring`: below 1 is a core darker than its ring | ratio |
+| `edge_depth` | how dark the edge is: 1 - the minimum of the radial profile near the outline, over `cyto_ref` | ratio |
+| `core_fill` | share of the inside taken by the connected dense core | 0-1 |
+| `n_slices` | sections the DCV has rows in | - |
+
+`dcvs.csv` (one row per DCV, written with or without `--metrics`) holds the DCV's position, its
+voxel count and `volume_nm3`, `diameter_nm` from its largest section on the 16 nm instance grid,
+`prob_mean` and `segment_id` ([columns](docs/reference.md#outputs)).
+
 ## Example: adapting to another species
 
 Our models were trained on chemically fixed fly brain. On VesiclePy's *Hydra vulgaris* volume

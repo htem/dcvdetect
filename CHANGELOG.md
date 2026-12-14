@@ -13,8 +13,17 @@ a new model is a minor version of the package.
   metrics, tuning, the parameters table, VesiclePy, what counts as a DCV, making ground truth) and
   `docs/models.md` (scores, the joint model against v2, versions, exactness); triage usage to
   `docs/triage.md`.
+- README "Measuring DCVs": how to get and summarize the per-section metrics (one row per DCV with
+  `is_rep_subpixel`, a per-cell summary with `segmentation=`), the most-used columns, and
+  `docs/metrics_exemplar.png` (made by `tools/make_metrics_figure.py` from public BANC EM), one DCV
+  with the outline, axes, regions and radial profile behind its columns.
 
 ### Fixed
+- `docs/reference.md` "Metrics" lists every column of `dcv_sections.csv` with its definition and
+  unit (a test checks it against `measure()`). The sub-pixel outline is the probability's iso-line
+  at the model's threshold (`joint_fafb_banc_v1`: BANC 0.6, FAFB 0.4), not always 0.8, and
+  `diam_sensitivity` moves the threshold by x 0.875 and x 1.125; the binary and outline-distance
+  regions are told apart. `dcvs.csv`: `max_section_area_px` is in instance-grid px.
 - `finetune(relabel=True)`: `model.pt` now holds the relabel round's weights, the ones the report
   and threshold describe (it held round 1's).
 - `dcvdetect detect` resumes a run only with the settings it started with (model, dataset, weights,

@@ -60,7 +60,7 @@ cutouts together, so both names load the same weights. Cross-validated scores ar
 | `probability` | uint8 zarr (z, y, x) on the 8 nm grid; probability = value / 255 |
 | `labels` | uint32 zarr: one id per DCV, on the instance grid (16 nm for `production`, 8 nm for `evaluation`) |
 | `dcvs.csv` | one row per DCV (below); `dcvdetect triage` adds its columns here ([Triage](triage.md)) |
-| `dcv_sections.csv` | with `--metrics`: one row per 2D section of each DCV ([Metrics](#metrics)) |
+| `dcv_sections.csv` | with `--metrics`: one row per 2D section of each DCV ([Metrics](#metrics)); `--table-format parquet` writes both tables as Parquet |
 | `overlays/*.png` | the busiest crops with DCV outlines, for a check by eye |
 | `dcvdetect.json` | provenance: dcvdetect version, model, weights sha256, every parameter, input, ROI, resampling (also in the zarr attributes) |
 
@@ -70,53 +70,120 @@ cutouts together, so both names load the same weights. Cross-validated scores ar
 |---|---|
 | `group_id` | the DCV's id in `labels` |
 | `z_nm`, `y_nm`, `x_nm` | centroid, nm, in your volume's frame |
-| `z_px`, `y_px`, `x_px` | centroid on the model grid, from the ROI corner |
+| `z_px`, `y_px`, `x_px` | centroid on the model grid (sections; 8 nm px), from the ROI corner |
 | `z_vox`, `y_vox`, `x_vox` | centroid in your own voxels |
-| `n_voxels`, `volume_nm3` | instance-grid voxels; volume |
+| `n_voxels`, `volume_nm3` | voxels on the instance grid (16 nm px under `production`, 8 nm under `evaluation`); their volume, nm³ |
 | `n_sections`, `z_extent` | sections touched / spanned |
-| `max_section_area_px`, `diameter_nm` | the largest section's area and apparent diameter, 2 sqrt(area / pi) |
-| `prob_max`, `prob_mean` | the model's confidence over the DCV, 0-1 |
-| `segment_id`, `segment_purity` | with a segmentation: the cell holding most of the DCV's voxels |
+| `max_section_area_px`, `diameter_nm` | the largest section's area in instance-grid px, and its diameter in nm, 2 sqrt(area / pi) (in 16 nm steps under `production`; the sub-pixel diameter is `equivalent_diameter_area` in `dcv_sections.csv`) |
+| `prob_max`, `prob_mean` | the model's probability over the DCV's voxels, 0-1 |
+| `segment_id`, `segment_purity` | with `segmentation=`: the cell id holding most of the DCV's voxels (0 = background), and that share of its voxels |
 
 ## Metrics
 
 With `metrics=True` (`--metrics`, or `model.measure(em, prob)`), every 2D section of every DCV
 gets the measurements of our published exports, with **the same column names and units**, so
 your tables compare with ours. They are computed by KMD's own functions (`enriched_rows` of
-`generate_instance_seg_cell_level.py` and `subpixel_geometry.py`, copied verbatim). Lengths are in
-**8 nm px**, areas in **8 nm px²**, unless the name ends in `_nm`. Full definitions:
-`inference/pipeline/SUBPIXEL_METRICS.md` in the `dcv_segmentation` part of the paper's code
-([htem/drosophila_dense_core_vesicles](https://github.com/htem/drosophila_dense_core_vesicles)).
+`generate_instance_seg_cell_level.py` and `subpixel_geometry.py`, copied verbatim into
+`src/dcvdetect/_upstream/`). The table has one row per 2D section of each DCV
+(`dcv_sections.csv`); **count DCVs with `is_rep_subpixel`**, which marks one row per DCV.
 
-| columns | meaning | unit |
-|---|---|---|
-| `group_id`, `label`, `z` | DCV id, its 2D object id, section | - |
-| `global_x_nm`, `global_y_nm`, `global_z_nm` | the section's centroid | nm |
-| `area`, `perimeter`, `equivalent_diameter_area` | sub-pixel outline (0.8 iso-line of the probability): area, perimeter, sqrt(4 area / pi) | px², px, px |
-| `major_axis_length`, `minor_axis_length`, `eccentricity` | ellipse of the outline's second moments | px, px, 0-1 |
-| `solidity`, `convexity`, `core_area` | area / hull area; hull perimeter / perimeter; area inset by 2 px | -, -, px² |
-| `shape_residual`, `diam_sensitivity` | departure from the moment ellipse; size change when the threshold moves 0.7-0.9 | - |
-| `subpixel_ok` | a closed outline was found (else the shape columns are NaN) | bool |
-| `crop_<name>` | the same shapes on the binary instance mask (16 nm steps), as the original exports | px, px² |
-| `prob_max`, `prob_mean` | the model's probability over the section's mask | 0-1 |
-| `em_<name>`, `em_subpixel_ok` | shape of the EM's own half-contrast edge at 4 nm (BANC, when your EM is 4 nm) | px, px² |
-| `mean_intensity`, `std_intensity`, `min_intensity`, `max_intensity`, `p10_intensity`, `p90_intensity` | EM grey values inside the mask | 0-255 |
-| `ring_mean_intensity`, `ring_std_intensity` | a 4 px ring outside the mask | 0-255 |
-| `core_mean_intensity`, `core_std_intensity`, `shell_mean_intensity`, `shell_std_intensity` | mask eroded by 2 px (core) and the rest (shell) | 0-255 |
-| `contrast_mean`, `contrast_ratio`, `contrast_cnr` | ring - inside; ring / inside; (ring - inside) / ring sd | 0-255, -, - |
-| `cyto_ref`, `cyto_ref_sd` | local cytoplasm 16-48 nm outside the outline: median, 1.4826 MAD | 0-255 |
-| `cal_mean`, `cal_core`, `cal_shell`, `cal_ring`, `cal_halo`, `cal_p10`, `cal_p90` | region means (and inside percentiles) over `cyto_ref` | ratio |
-| `dense_ratio` | core mean / ring mean: below 1 is a dense core | ratio |
-| `dark_frac`, `core_fill`, `core_gap_nm`, `core_offset` | dark inside share; dense-core area share; pale gap width; core off-center | -, -, nm, - |
-| `edge_depth`, `edge_sharpness`, `membrane_thickness_nm`, `halo_extent_nm`, `membrane_frac` | the radial profile across the outline | -, per nm, nm, nm, - |
-| `core_cv`, `spot_density`, `hf_fraction`, `grain_nm`, `grain_strength`, `core_coherence`, `core_coherence_rel`, `cal_skew`, `bimodality`, `lacunarity` | texture inside the core | see SUBPIXEL_METRICS.md |
-| `appearance_outline` | outline used for the appearance columns: 1 the EM's, 2 the probability's, 0 none | - |
-| `n_voxels_16nm`, `z_extent`, `n_slices` | the DCV: voxels on the instance grid, z span, rows | -, sections, - |
-| `is_rep`, `is_rep_subpixel` | the DCV's representative section (largest binary / sub-pixel area). **Count DCVs with `is_rep_subpixel`** | bool |
-| `crop_max_diameter_px`, `max_diameter_px` | the DCV's largest binary diameter; the row's sub-pixel diameter | px |
+<p align="center"><img src="metrics_exemplar.png" width="880" alt="One BANC DCV with the outline, axes, regions and radial profile behind its metrics"><br>
+<em>One DCV, measured by these functions on public BANC EM; what each drawn element is, and the
+DCV's values, are in the <a href="../README.md#measuring-dcvs">README</a>. Made by
+<code>tools/make_metrics_figure.py</code>.</em></p>
+
+**Units.** Lengths are in **8 nm px** and areas in **8 nm px²** (multiply by 8 or 64 for nm and
+nm²) unless the name ends in `_nm`; grey values are the EM's own (0-255, on the 8 nm model grid, after `invert` if
+used); `cal_` values are ratios to the local cytoplasm. Geometry is always on the 8 nm grid,
+whatever the instance preset.
+
+**Three outlines, and two sets of regions.** Each section of a DCV has
+- the **binary mask**: the DCV's pixels on the instance grid (16 nm under `production`, 8 nm
+  under `evaluation`), nearest-upsampled to 8 nm. It selects the object, and the `crop_` shape
+  columns and the intensity columns are measured on it.
+- the **sub-pixel outline**: the iso-line of the 8 nm probability at the **model's threshold**
+  (the `threshold` the instances were made with: `joint_fafb_banc_v1` BANC 0.6, FAFB 0.4; v2
+  0.8), traced with linear interpolation between pixel centres. Only the probability inside the
+  mask dilated by 2 px, and outside other DCVs, is used. The shape columns are exact functions of
+  this polygon.
+- the **EM outline** (`em_` columns): only when the model has BANC settings and your EM is 4 nm
+  (decimated to 8 nm for the model, as BANC was): the iso-line of the 4 nm EM, Gaussian-smoothed by
+  1 px, at half the vesicle's contrast against its surround, holes filled.
+
+The intensity columns use **binary regions**: core = the mask eroded by 2 px (16 nm), shell = the
+rest of the mask, ring = the mask dilated by 4 px (32 nm) minus the mask and other DCVs. The
+appearance columns use **outline regions**, by signed distance from each pixel centre to the
+outline (inside negative): core <= -16 nm, shell -16 to 0 nm, ring 0 to 16 nm, halo 8 to 24 nm,
+cytoplasm reference 16 to 48 nm. They are measured on the 4 nm EM against the EM outline when
+there is one (`appearance_outline` 1), else on the 8 nm EM against the sub-pixel outline (2).
+Every region is cut from a window of the DCV's bounding box plus 6 px (48 nm), and "other DCVs"
+are those inside the DCV's own bounding box.
+
+| group | column | meaning | unit |
+|---|---|---|---|
+| identity, position | `group_id` | the DCV's id (as in `labels` and `dcvs.csv`) | - |
+| | `label` | this section's 2D object id | - |
+| | `z` | section index on the model grid, from the ROI's first section | section |
+| | `global_x_nm`, `global_y_nm`, `global_z_nm` | the section's centroid (of the binary mask), in your volume's frame, truncated to whole nm | nm |
+| size (sub-pixel outline) | `area` | area inside the outline | px² |
+| | `perimeter` | length of the outline | px |
+| | `equivalent_diameter_area` | diameter of the circle of the same area, sqrt(4 area / pi) | px |
+| | `max_diameter_px` | the same value (the exports' alias of `equivalent_diameter_area`; not a Feret diameter, and not the DCV's maximum) | px |
+| | `core_area` | area of the outline inset by 16 nm (2 px) | px² |
+| shape (sub-pixel outline) | `major_axis_length`, `minor_axis_length` | axes of the ellipse with the outline's second moments (4 sqrt(eigenvalue), the scikit-image convention) | px |
+| | `eccentricity` | sqrt(1 - minor² / major²) of that ellipse: 0 a circle, toward 1 elongated | 0-1 |
+| | `solidity` | area / convex-hull area | 0-1 |
+| | `convexity` | convex-hull perimeter / perimeter (1 convex; lower when lumpy or notched) | 0-1 |
+| | `shape_residual` | RMS radial distance of the outline from the moment ellipse, over the equivalent radius (0 an exact ellipse) | ratio |
+| | `diam_sensitivity` | (diameter at 0.875 x threshold - diameter at 1.125 x threshold) / diameter: how much the size moves with the threshold (a soft edge gives an uncertain size) | ratio |
+| | `subpixel_ok` | a closed outline was found; if False the columns above are NaN | bool |
+| shape (binary mask) | `crop_area`, `crop_perimeter`, `crop_equivalent_diameter_area`, `crop_major_axis_length`, `crop_minor_axis_length`, `crop_eccentricity`, `crop_solidity`, `crop_core_area` | the same shapes by scikit-image `regionprops` on the binary mask (16 nm steps under `production`), as in the original exports; `crop_core_area` is the eroded core's pixel count | px, px² |
+| shape (EM outline) | `em_area`, `em_perimeter`, `em_equivalent_diameter_area`, `em_major_axis_length`, `em_minor_axis_length`, `em_eccentricity`, `em_solidity`, `em_core_area`, `em_convexity`, `em_shape_residual`, `em_diam_sensitivity` | the sub-pixel shapes, on the EM outline; NaN without 4 nm EM | px, px² |
+| | `em_subpixel_ok` | an EM outline was found | bool |
+| probability | `prob_max`, `prob_mean` | the model's probability over the section's binary mask (other DCVs excluded) | 0-1 |
+| intensity (binary regions) | `mean_intensity`, `std_intensity`, `min_intensity`, `max_intensity`, `p10_intensity`, `p90_intensity` | EM grey values inside the mask: mean, sd, minimum, maximum, 10th and 90th percentiles | 0-255 |
+| | `core_mean_intensity`, `core_std_intensity` | mean and sd in the binary core | 0-255 |
+| | `shell_mean_intensity`, `shell_std_intensity` | mean and sd in the binary shell | 0-255 |
+| | `ring_mean_intensity`, `ring_std_intensity` | mean and sd in the binary ring | 0-255 |
+| contrast | `contrast_mean` | ring mean - mask mean: positive when the DCV is darker than its surround | 0-255 |
+| | `contrast_ratio` | ring mean / mask mean | ratio |
+| | `contrast_cnr` | (ring mean - mask mean) / ring sd | ratio |
+| calibrated appearance (outline regions) | `cyto_ref`, `cyto_ref_sd` | local cytoplasm, 16-48 nm outside the outline: median and 1.4826 x MAD | 0-255 |
+| | `cal_mean`, `cal_p10`, `cal_p90` | inside the outline: mean, 10th and 90th percentiles, over `cyto_ref` | ratio |
+| | `cal_core`, `cal_shell`, `cal_ring`, `cal_halo` | mean of the outline core, shell, ring and halo, over `cyto_ref` (below 1 = darker than cytoplasm) | ratio |
+| dense core and edge profile | `dense_ratio` | outline-core mean / outline-ring mean: below 1 is a core darker than its ring | ratio |
+| | `dark_frac` | share of inside pixels darker than halfway from `cyto_ref` to the inside's 5th percentile | 0-1 |
+| | `core_fill` | area of the dense core (the largest connected set of such dark pixels at least 8 nm inside the outline, holes filled) / inside area; 0 with none | 0-1 |
+| | `core_gap_nm` | equivalent radius of the inside minus that of the dense core: the pale gap plus membrane (NaN with no core) | nm |
+| | `core_offset` | distance from the darkness-weighted centre to the outline's centroid, over the equivalent radius | ratio |
+| | `edge_depth` | the radial profile (mean grey value in 2 nm bins of signed distance from -24 to +24 nm, over `cyto_ref`): 1 - its minimum within -12 to +8 nm | ratio |
+| | `membrane_thickness_nm` | width of the dark band around that minimum at half its depth (NaN when there is no lighter value on both sides, as for most dense-cored DCVs, whose darkest point is the core) | nm |
+| | `edge_sharpness` | steepest step of the profile within +-12 nm, per nm, over `edge_depth` | per nm |
+| | `halo_extent_nm` | first bin outside the minimum where the profile is back within 10% of the depth of `cyto_ref` (a signed distance from the outline) | nm |
+| | `membrane_frac` | share of angular sectors (16 at 4 nm, 8 at 8 nm) of the -8 to +4 nm band darker than `cyto_ref` by both half `edge_depth` and one `cyto_ref_sd`: how continuous the dark edge is | 0-1 |
+| texture (inside the outline core; inset 4 nm when the core has under 6 px) | `core_cv` | sd / mean | ratio |
+| | `spot_density` | dark local minima of a band-pass (Gaussian 4 nm minus 8 nm) deeper than half its sd, per 1,000 nm² | per 1,000 nm² |
+| | `hf_fraction` | variance of (EM - its 4 nm Gaussian) / variance of the EM | 0-1 |
+| | `grain_nm` | grain size: 2 sqrt(2) sigma at the Laplacian-of-Gaussian scale with the most energy (searched 23-64 nm at 8 nm px, 11-32 nm at 4 nm; a value at either end means at or beyond it) | nm |
+| | `grain_strength` | that energy / the same scale's energy in the cytoplasm band (1 = no more texture than cytoplasm) | ratio |
+| | `core_coherence` | structure-tensor coherence (l1 - l2) / (l1 + l2): 0 isotropic, 1 parallel stripes | 0-1 |
+| | `core_coherence_rel` | `core_coherence` minus the same over as many of the nearest cytoplasm pixels | - |
+| | `cal_skew` | skewness of the lumen's pixels (at least 8 nm inside): negative = a dark minority, e.g. a compact core | - |
+| | `bimodality` | Otsu between-class share of the lumen's variance: 1 two clean levels, about 0.64 one level plus noise | 0-1 |
+| | `lacunarity` | gliding-box lacunarity of the darkness (`cyto_ref` - EM, floored at 0) in 12 nm boxes inside the lumen: 1 even, higher clumped | ratio |
+| | `appearance_outline` | the outline the calibrated, profile and texture columns used: 1 the EM's (4 nm), 2 the probability's (8 nm), 0 none (those columns NaN) | - |
+| bookkeeping (per DCV, repeated on each of its rows) | `n_voxels_16nm` | the DCV's voxels on the instance grid (`n_voxels_8nm` under `evaluation`) | voxels |
+| | `z_extent` | sections from its first to its last | sections |
+| | `n_slices` | rows (2D sections) it has | - |
+| | `is_rep` | its row with the largest `crop_area` (the original exports' representative) | bool |
+| | `is_rep_subpixel` | its row with the largest sub-pixel `area` (ties: higher `prob_mean`, then lower `z`; `is_rep` when no row has an outline). **One row per DCV: count and summarise DCVs with this** | bool |
+| | `crop_max_diameter_px` | the largest `crop_equivalent_diameter_area` over its rows | px |
 
 Not included: the exports' cell attribution columns (`root_id`, `purity`, `encl_*`), which need
-the connectome segmentation; use `segmentation=` for your own.
+the connectome segmentation; use `segmentation=` for your own (`segment_id` and `segment_purity`
+in `dcvs.csv`; join on `group_id`). The upstream notes on why the shape is measured on the
+probability (the binary mask's 16 nm steps depend on where a DCV sits on the grid) are in
+`subpixel_geometry.py`'s docstring.
 
 ## Tuning
 
