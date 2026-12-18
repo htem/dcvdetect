@@ -18,13 +18,13 @@ DCVDETECT_TEST_DATA=/path/with/dcvsoma51.zarr uv run pytest -m regression   # KM
 uv run python tools/gen_param_table.py         # after changing a parameter or a model default
 ```
 
-`src/dcvdetect/_upstream/` is KMD's code, copied verbatim from htem/dcv-segmentation. Never edit
-it by hand: change it there, then `uv run python tools/vendor_upstream.py --upstream ../dcv-segmentation`.
+`src/dcvdetect/_upstream/` is KMD's code, copied verbatim from the lab's internal detection repository (its
+published copy is `dcv_segmentation/` in htem/drosophila_dense_core_vesicles). Never edit it by hand: change it there, then `uv run python tools/vendor_upstream.py --upstream ../dcv-segmentation`.
 `tests/test_upstream.py` fails if a vendored definition was edited.
 
 ## Release
 
-1. New models come from dcv-segmentation: `release/export_to_dcvdetect.py` checks the vendored
+1. New models come from the detection pipeline: `release/export_to_dcvdetect.py` checks the vendored
    code, uploads the weights to a GitHub release here and opens a pull request that adds the
    registry entry and bumps the version. Review it like any other PR.
 2. For a code release: update `CHANGELOG.md` and the version in `pyproject.toml`,

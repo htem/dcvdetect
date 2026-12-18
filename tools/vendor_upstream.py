@@ -90,7 +90,7 @@ def vendor(upstream):
             file=sys.stderr,
         )
     manifest = {
-        "upstream_repo": "https://github.com/htem/dcv-segmentation",
+        "upstream_repo": "KMD's internal detection repository (published copy: https://github.com/htem/drosophila_dense_core_vesicles, dcv_segmentation/)",
         "upstream_commit": head,
         "upstream_dirty": dirty,
         "vendored_on": date.today().isoformat(),

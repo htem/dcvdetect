@@ -87,7 +87,7 @@ omit = ["*/_upstream/*"]
 [tool.ruff]
 line-length = 110
 target-version = "py310"
-# _upstream/ is KMD's code copied verbatim (hash-checked against dcv-segmentation): not restyled
+# _upstream/ is KMD's code copied verbatim (hash-checked against KMD's detection pipeline): not restyled
 extend-exclude = ["src/dcvdetect/_upstream/unet.py", "src/dcvdetect/_upstream/postproc.py",
                   "src/dcvdetect/_upstream/enriched.py", "src/dcvdetect/_upstream/evaluation.py",
                   "src/dcvdetect/_upstream/subpixel_geometry.py", "src/dcvdetect/_upstream/training.py"]

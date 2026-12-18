@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "about": "Released dcvdetect models. One entry per model; 'latest' = newest release_date among role 'production' for a dataset and domain. Schema 2: an entry serves one dataset ('dataset', the v2 models) or several ('datasets', with per-dataset threshold, grid, input and metrics under 'per_dataset'); dcvdetect.select_model resolves it for one dataset. Written by the exporters of the DCV detector training code (U-Net: export_to_dcvdetect.py; nnU-Net: export_nnunet_to_dcvdetect.py); see README 'Models and versions'.",
+  "about": "Released dcvdetect models. One entry per model; 'latest' = newest release_date among role 'production' for a dataset and domain. Schema 2: an entry serves one dataset ('dataset', the v2 models) or several ('datasets', with per-dataset threshold, grid, input and metrics under 'per_dataset'); dcvdetect.select_model resolves it for one dataset. Written by the exporters of the DCV detector training code (U-Net: export_to_dcvdetect.py; nnU-Net: export_nnunet_to_dcvdetect.py); see docs/models.md, 'Models and versions'.",
   "models": [
     {
       "name": "joint_fafb_banc_v1",
@@ -1363,7 +1363,7 @@
         8.0
       ],
       "threshold": null,
-      "third_party_note": "Third-party model, vendored in dcvdetect/models/vesiclepy.py (no PyTorch Connectomics). Not a default. Zero-shot on fly EM it under-detects DCVs (see README).",
+      "third_party_note": "Third-party model, vendored in dcvdetect/models/vesiclepy.py (no PyTorch Connectomics). Not a default. Zero-shot on fly EM it under-detects DCVs (see docs/reference.md, 'Third-party models').",
       "name": "vesiclepy",
       "description": "VesiclePy ves_seg: 3D residual U-Net (unet_3d, residual_se) + bcd_watershed; segments all large vesicles",
       "original_path": "ves_seg/outputs/checkpoint_1000000.pth.tar",
@@ -1401,7 +1401,7 @@
         8.0
       ],
       "threshold": null,
-      "third_party_note": "Third-party model, vendored in dcvdetect/models/vesiclepy.py (no PyTorch Connectomics). Not a default. Zero-shot on fly EM it under-detects DCVs (see README).",
+      "third_party_note": "Third-party model, vendored in dcvdetect/models/vesiclepy.py (no PyTorch Connectomics). Not a default. Zero-shot on fly EM it under-detects DCVs (see docs/reference.md, 'Third-party models').",
       "name": "vesiclepy-cls",
       "description": "VesiclePy ves_cls: 3D CNN (StandardNet) classifying each vesicle as clear (CV), dense-core (DV) or dense-core with halo (DVH); the dense-core filter",
       "original_path": "ves_cls/model_checkpoint_balanced_multi.pth",

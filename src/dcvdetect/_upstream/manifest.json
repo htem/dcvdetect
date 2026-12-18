@@ -380,6 +380,6 @@
   },
   "upstream_commit": "48ccec5c7ab0a2d8f1b606e31f16f4a3ce6afcf7",
   "upstream_dirty": false,
-  "upstream_repo": "https://github.com/htem/dcv-segmentation",
+  "upstream_repo": "KMD's internal detection repository (published copy: https://github.com/htem/drosophila_dense_core_vesicles, dcv_segmentation/)",
   "vendored_on": "2026-11-20"
 }

@@ -68,7 +68,8 @@ model, the weights and the threshold.
 | networks | 3 (seeds 42, 1, 2), probabilities averaged | 3 (seeds 42, 1, 2), probabilities averaged |
 | threshold on `p_np` | 0.19194179773330688 | 0.166676864027977 |
 | training DCVs: np / nonnp / ser / oa | 52,571 / 51,319 / 27,626 / 26,696 | 28,928 / 28,501 / 29,261 / 14,590 |
-| training cell types: np / nonnp / ser / oa | 106 / 542 / 24 / 31 | 74 / 393 / 25 / 16 |
+| training cell types (labeled): np / nonnp / ser / oa | 106 / 543 / 24 / 31 | 74 / 395 / 25 / 16 |
+| of these, with DCVs in the training sample | 106 / 542 / 24 / 31 | 74 / 393 / 25 / 16 |
 | held-out AUC (one vs rest): np / nonnp / ser / oa | 0.73 / 0.79 / 0.68 / 0.79 | 0.72 / 0.74 / 0.75 / 0.85 |
 | share of held-out `np` DCVs kept, per fold | 74-84% | 68-87% |
 

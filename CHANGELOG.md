@@ -55,13 +55,13 @@ and BANC ground truth together, replaces the per-dataset v2 U-Nets as the model 
   best pooled one-to-one object F1 in cross-validation) and the same instancing as v2. Five-fold
   cross-validation of the recipe, one-to-one matching at IoU >= 0.25: FAFB precision / recall / F1
   0.893 / 0.878 / 0.886 (v2 0.826 / 0.868 / 0.846 at its 0.8), BANC 0.773 / 0.797 / 0.785 (v2 0.697 /
-  0.808 / 0.748). README "joint_fafb_banc_v1 and the preprint model (v2)".
+  0.808 / 0.748). docs/models.md, "joint_fafb_banc_v1 and the preprint model (v2)".
 - `joint_fafb_banc_v1-cvf0`, its cross-validation fold-0 model, for the tests and for honest
   held-out scores (`dcvdetect example banc` now uses it on fold-0 cutouts).
 - `dcvdetect.models.nnunet2d`: nnU-Net's preprocessing (crop to non-zero, per-case z-score), sliding
   window (512 px patches, step 0.5, Gaussian weights) and mirroring test-time augmentation,
   re-implemented with torch and `dynamic-network-architectures` 0.3.1 (a new dependency; nnU-Net
-  itself is not needed). Its output equals nnU-Net's own prediction (README "Exactness"). Also the
+  itself is not needed). Its output equals nnU-Net's own prediction (docs/models.md, "Exactness"). Also the
   training-time pieces for fine-tuning: deep-supervision outputs, scales, weights and targets, and
   nnU-Net's Dice + cross-entropy loss with the ignore label. Apache-2.0 notice in `LICENSES/`.
 - `tta=` / `--tta on|off` (nnU-Net models): mirroring, on by default as evaluated; off is about 4x
@@ -92,7 +92,7 @@ and BANC ground truth together, replaces the per-dataset v2 U-Nets as the model 
   precision / recall / F1.
 - Run provenance (`dcvdetect.json`) records the dataset and the architecture; `dcvdetect triage`
   reads the dataset from it.
-- The README parameter table has columns for the default model (BANC, FAFB) and the v2 models.
+- The parameter table (docs/reference.md, "Parameters") has columns for the default model (BANC, FAFB) and the v2 models.
 - Fine-tuning works for both architectures. `start="fafb"` and `"banc"` now mean the newest model
   for that dataset, `joint_fafb_banc_v1`, and `start="auto"` scores it with the v2 models; to start
   from a v2 model, name it (`start="dcv-banc-v2"`). The examples name their start model
@@ -155,7 +155,7 @@ Yervand Azatian, Alexander Shakeel Bates, Wei-Chung Allen Lee.
 
 ### Added
 - Fine-tuning on your own annotated EM: `dcvdetect.finetune()` and `dcvdetect finetune`, with KMD's
-  training recipe (loss, voxel AP and constants vendored from dcv-segmentation `train/train_v2.py` and
+  training recipe (loss, voxel AP and constants vendored from KMD's detection pipeline `train/train_v2.py` and
   `train/utils_v2.py` into `_upstream/training.py`, hash-checked). `start="auto"` picks the released
   model that scores best on your data; checkpoint selection on validation AP includes the start model;
   early stopping; threshold re-tuned on held-out volumes; a before / after report. The result is a
@@ -179,7 +179,7 @@ Yervand Azatian, Alexander Shakeel Bates, Wei-Chung Allen Lee.
   tables and figure in `docs/benchmarks/`.
 
 ### Changed
-- Fine-tuning defaults from the measured sweep (README "How the defaults were chosen"): learning
+- Fine-tuning defaults from the measured sweep (docs/finetuning.md, "How the defaults were chosen"): learning
   rate 1e-4 (was KMD's 1e-3, which collapsed on 1-2 training cutouts; from scratch keeps 1e-3),
   early stopping after 6 validations without improvement (was 5); 2,000 steps with a validation
   every 200 confirmed (were guesses).
@@ -194,7 +194,7 @@ Yervand Azatian, Alexander Shakeel Bates, Wei-Chung Allen Lee.
   FAFB cross-validation fold-0 model `dcv-fafb-v2-cvf0` for the regression test. Weights are
   assets of the v0.1.0 GitHub release, checked by sha256.
 - KMD's inference, instance segmentation, per-section metrics and scoring, copied verbatim
-  from htem/dcv-segmentation and hash-checked against it (`src/dcvdetect/_upstream/`).
+  from KMD's detection pipeline and hash-checked against it (`src/dcvdetect/_upstream/`).
 - Own-data support: numpy, .npy, TIFF, zarr, N5 and CloudVolume inputs; xy resampling with
   warnings; inversion; ROI and mask; chunked, resumable prediction on CPU or GPU; cell
   assignment from a segmentation; provenance in every output.

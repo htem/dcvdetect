@@ -296,7 +296,7 @@ parameters, VesiclePy, what counts as a DCV, making ground truth) ·
 |---|---|---|
 | `drosophila_dense_core_vesicles` | code for the paper: analysis, ground-truth tooling, detector training, the VesiclePy comparison | [GitHub](https://github.com/htem/drosophila_dense_core_vesicles) |
 | DCV data deposit | every detection, per-neuron scores, ground truth, detector weights | Harvard Dataverse, [doi:10.7910/DVN/AJTJKJ](https://doi.org/10.7910/DVN/AJTJKJ) |
-| `drosophila_neuropeptides` | neuropeptide expression per cell type from the literature | [GitHub](https://github.com/flyconnectome/drosophila_neuropeptides); Zenodo [doi:10.5281/zenodo.20818144](https://doi.org/10.5281/zenodo.20818144) |
+| `drosophila_neuropeptides` | neuropeptide expression per cell type from the literature | [GitHub](https://github.com/flyconnectome/drosophila_neuropeptides); Zenodo [doi:10.5281/zenodo.20818143](https://doi.org/10.5281/zenodo.20818143) (all versions) |
 
 ## Cite
 
@@ -312,7 +312,7 @@ parameters, VesiclePy, what counts as a DCV, making ground truth) ·
 ## Acknowledgements
 
 **Tools.** [PyTorch](https://pytorch.org); the U-Net (Ronneberger et al. 2015) as implemented by
-KMD after [htem/vesicleseg](https://github.com/htem/vesicleseg), whose inference, instancing,
+KMD after the lab's earlier internal vesicle segmentation code; KMD's pipeline, whose inference, instancing,
 metrics and scoring dcvdetect copies verbatim; [nnU-Net](https://github.com/MIC-DKFZ/nnUNet)
 (Isensee et al. 2021), whose inference and training dcvdetect re-implements (Apache-2.0, in
 `LICENSES/`); [NumPy](https://numpy.org), [SciPy](https://scipy.org),

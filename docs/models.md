@@ -18,9 +18,13 @@ the recipe's full split). Two scorers, both with the deployed instancing at 8 nm
 
 - **One-to-one**: each predicted DCV can match at most one painted DCV, at 3D IoU >= 0.25. A
   predicted object over two painted DCVs is one hit and one miss.
-- **KMD's scorer** (`dcvdetect.evaluate`, the rule behind the preprint's numbers): a painted DCV is
+- **KMD's scorer** (`dcvdetect.evaluate`): a painted DCV is
   found when 25% of it is predicted; a predicted object is false only if it touches no painted
   voxel. Merged neighbors are not penalized.
+
+These are dcvdetect's numbers, measured with its own scorers, and they need not equal the paper's. The paper
+(bioRxiv, doi:10.64898/2026.11.30.770294) reports its own definition of precision and its own values, and cites
+the earlier dcvdetect release it used, 1.0.0 (Zenodo, doi:10.5281/zenodo.24693671).
 
 Every number, its counts, the best threshold under each scorer and the size ratio are in the
 model's registry entry: `dcvdetect.select_model("banc")["metrics"]["cross_validation"]`. v2's
