@@ -33,7 +33,7 @@ dependencies = [
     "shapely>=2",
     # the network of the nnU-Net models (joint_fafb_banc_v1), pinned to the version it was trained with;
     # 0.3.1 needs only torch and numpy (later versions add timm and einops)
-    "dynamic-network-architectures==0.3.1",
+    "dynamic-network-architectures==0.4.4",
 ]
 
 [project.optional-dependencies]
